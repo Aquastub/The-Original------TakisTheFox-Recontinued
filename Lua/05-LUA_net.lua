@@ -6,6 +6,7 @@
 
 local t = TAKIS_NET
 local m = TAKIS_MISC
+local liteBuild = dofile("liteBuild.lua")
 
 local boolean = {
 	["false"] = false,
@@ -20,7 +21,26 @@ local function debugf(name,cv,tv)
 end
 
 rawset(_G,"CV_TAKIS",{})
-CV_TAKIS.nerfarma = CV_RegisterVar({
+
+local function registercvar(entry, props, notinlite, net)
+	if notinlite and liteBuild
+		--dummy
+		CV_TAKIS[entry] = {
+			value = 0,
+			string = "false"
+		}
+		
+		--dont desynch
+		if net ~= nil
+		and TAKIS_NET[net] ~= nil
+			TAKIS_NET[net] = false
+		end
+		return
+	end
+	CV_TAKIS[entry] = CV_RegisterVar(props)
+end
+
+registercvar("nerfarma", {
 	name = "takis_nerfarma",
 	defaultvalue = "false",
 	flags = CV_NETVAR|CV_SHOWMODIF|CV_CALL,
@@ -30,7 +50,8 @@ CV_TAKIS.nerfarma = CV_RegisterVar({
 		debugf("nerfarma",string.lower(cv.string),tostring(t.nerfarma))
 	end
 })
-CV_TAKIS.tauntkills = CV_RegisterVar({
+
+registercvar("tauntkills", {
 	name = "takis_tauntkills",
 	defaultvalue = "true",
 	flags = CV_NETVAR|CV_SHOWMODIF|CV_CALL,
@@ -40,7 +61,8 @@ CV_TAKIS.tauntkills = CV_RegisterVar({
 		debugf("tauntkills",string.lower(cv.string),tostring(t.tauntkillsenabled))
 	end
 })
-CV_TAKIS.achs = CV_RegisterVar({
+
+registercvar("achs", {
 	name = "takis_achs",
 	defaultvalue = "true",
 	flags = CV_NETVAR|CV_SHOWMODIF|CV_CALL,
@@ -49,8 +71,9 @@ CV_TAKIS.achs = CV_RegisterVar({
 		t.noachs = not boolean[string.lower(cv.string)]
 		debugf("achs",string.lower(cv.string),tostring(not t.achs))
 	end
-})
-CV_TAKIS.collaterals = CV_RegisterVar({
+},true, "noachs")
+
+registercvar("collaterals", {
 	name = "takis_collaterals",
 	defaultvalue = "true",
 	flags = CV_NETVAR|CV_SHOWMODIF|CV_CALL,
@@ -60,7 +83,8 @@ CV_TAKIS.collaterals = CV_RegisterVar({
 		debugf("collaterals",string.lower(cv.string),tostring(t.collaterals))
 	end
 })
-CV_TAKIS.heartcards = CV_RegisterVar({
+
+registercvar("heartcards", {
 	name = "takis_heartcards",
 	defaultvalue = "true",
 	flags = CV_NETVAR|CV_SHOWMODIF|CV_CALL,
@@ -69,8 +93,9 @@ CV_TAKIS.heartcards = CV_RegisterVar({
 		t.cards = boolean[string.lower(cv.string)]
 		debugf("cards",string.lower(cv.string),tostring(t.cards))
 	end
-})
-CV_TAKIS.hammerquake = CV_RegisterVar({
+},true, "cards")
+ 
+registercvar("hammerquake", {
 	name = "takis_hammerquakes",
 	defaultvalue = "true",
 	flags = CV_NETVAR|CV_SHOWMODIF|CV_CALL,
@@ -80,7 +105,8 @@ CV_TAKIS.hammerquake = CV_RegisterVar({
 		debugf("hammerquakes",string.lower(cv.string),tostring(t.hammerquakes))
 	end
 })
-CV_TAKIS.chaingun = CV_RegisterVar({
+
+registercvar("chaingun", {
 	name = "takis_chaingun",
 	defaultvalue = "false",
 	flags = CV_NETVAR|CV_SHOWMODIF|CV_CALL,
@@ -89,8 +115,9 @@ CV_TAKIS.chaingun = CV_RegisterVar({
 		t.chaingun = boolean[string.lower(cv.string)]
 		debugf("chaingun",string.lower(cv.string),tostring(t.chaingun))
 	end
-})
-CV_TAKIS.happytime = CV_RegisterVar({
+},true, "chaingun")
+
+registercvar("happytime", {
 	name = "takis_happyhour",
 	defaultvalue = "true",
 	flags = CV_SHOWMODIF|CV_CALL,
@@ -111,8 +138,9 @@ CV_TAKIS.happytime = CV_RegisterVar({
 		end
 		S_StartSound(nil,sfx_ponglr,consoleplayer)
 	end
-})
-CV_TAKIS.noeffects = CV_RegisterVar({
+},true)
+
+registercvar("noeffects", {
 	name = "takis_noeffects",
 	defaultvalue = "false",
 	flags = CV_NETVAR|CV_SHOWMODIF|CV_CALL,
@@ -122,7 +150,8 @@ CV_TAKIS.noeffects = CV_RegisterVar({
 		debugf("noeffects",string.lower(cv.string),tostring(t.noeffects))
 	end
 })
-CV_TAKIS.forcekart = CV_RegisterVar({
+
+registercvar("forcekart", {
 	name = "takis_forcekart",
 	defaultvalue = "false",
 	flags = CV_NETVAR|CV_SHOWMODIF|CV_CALL,
@@ -131,8 +160,9 @@ CV_TAKIS.forcekart = CV_RegisterVar({
 		t.forcekart = boolean[string.lower(cv.string)]
 		debugf("forcekart",string.lower(cv.string),tostring(t.forcekart))
 	end
-})
-CV_TAKIS.allowkarters = CV_RegisterVar({
+},true, "forcekart")
+
+registercvar("allowkarters", {
 	name = "takis_allowkarters",
 	defaultvalue = "false",
 	flags = CV_NETVAR|CV_CALL,
@@ -141,7 +171,7 @@ CV_TAKIS.allowkarters = CV_RegisterVar({
 		t.allowkarters = boolean[string.lower(cv.string)]
 		debugf("allowkarters",string.lower(cv.string),tostring(t.allowkarters))
 	end
-})
+},true, "allowkarters")
 
 local function livesCount()
 	if (gametyperules & GTR_TAG)
@@ -174,15 +204,45 @@ local function livesCount()
 	end
 end
 
+local cvar_list = {
+	["nerfarma"] = "nerfarma",
+	["tauntkills"] = "tauntkillsenabled",
+	["achs"] = "noachs",
+	["collaterals"] = "collaterals",
+	["heartcards"] = "cards",
+	["hammerquake"] = "hammerquakes",
+	["chaingun"] = "chaingun",
+	["noeffects"] = "noeffects",
+	["forcekart"] = "forcekart",
+	["allowkarters"] = "allowkarters"
+}
+local function UpdateCVarToNet()
+	for cv,net in pairs(cvar_list)
+		local value = boolean[string.lower(CV_TAKIS[cv].string)]
+		if cv == "achs" then value = not $ end
+		
+		TAKIS_NET[net] = value
+	end
+end
+
 addHook("MapChange", function(mapid)
+	UpdateCVarToNet()
+	
 	TakisChangeHeartCards(6)
 	if (mapheaderinfo[mapid].takis_maxheartcards)
 		if (tonumber(mapheaderinfo[mapid].takis_maxheartcards) > 0)
 			TakisChangeHeartCards(tonumber(mapheaderinfo[mapid].takis_maxheartcards))
 		end
 	end
+	if ultimatemode
+		if TAKIS_MAX_HEARTCARDS > 3
+			TakisChangeHeartCards(3)
+		end
+	end
 	
 	mapmusname = mapheaderinfo[mapid].musname
+	
+	if (MM and MM:isMM()) then return end
 	
 	for p in players.iterate
 		if p.takistable == nil
@@ -207,7 +267,7 @@ addHook("MapChange", function(mapid)
 	end
 	
 	t.ideyadrones = {}
-	t.inbossmap = false
+	t.inbossmap = (mapheaderinfo[mapid].bonustype == 1)
 end)
 
 --will this synch though?
@@ -236,7 +296,7 @@ addHook("MapLoad", function(mapid)
 	t.allowfallout = mapheaderinfo[gamemap].takis_allowfallout == nil
 	t.allowbosscards = mapheaderinfo[gamemap].takis_allowbosscards == nil
 	
-	m.lastbump = 0
+	m.lastbump = -1
 	m.cardbump = 0
 	
 	for mt in mapthings.iterate
@@ -249,7 +309,7 @@ addHook("MapLoad", function(mapid)
 				t.inbrakmap = true
 			end
 			
-			if (CanFlingThing(mobj))
+			if (CanFlingThing(nil, mobj))
 			or (SPIKE_LIST[mobj.type] == true)
 				t.numdestroyables = $+1
 			end
@@ -259,6 +319,7 @@ addHook("MapLoad", function(mapid)
 		
 	end
 	
+	t.lastpostcount = t.maxpostcount
 	t.maxpostcount = 0
 	local maxcount = 0
 	for mobj in mobjs.iterate()
@@ -280,25 +341,39 @@ addHook("MapLoad", function(mapid)
 		t.partdestroy = t.numdestroyables/(m.playercount+2) or 1
 	end
 	
-	for p in players.iterate
-		
-	end
-	
 end)
 
 --in milliseconds
 --maybe this should use bpm?
 --IT DOES USE BPM,,,,,
+--TODO: decimals
 rawset(_G,"TAKIS_BEATMS",{
-	["vsboss"] = 136,	--440,	--136 bpm
-	["vsalt"] = 160,	--370,	--160 bpm
-	["vsmetl"] = 184,	--320,	--184 bpm
-	["vsbrak"] = 108,	--270,	--108 bpm 8/8
-	["vsfang"] = 145,	--410,	--145 bpm
-	["hapyhr"] = 130,	--460,	--130 bpm
-	["hpyhre"] = 135,	--440,	--135 bpm
-	["_metlc"] = 146,	--410,	--146 bpm
-	["bcz1"] = 164,
+	["vsboss"] = 136*FU,	--440,	--136 bpm
+	["vsalt"] = 160*FU,	--370,	--160 bpm
+	["vsmetl"] = 184*FU,	--320,	--184 bpm
+	["vsbrak"] = 108*FU,	--270,	--108 bpm 8/8
+	["vsfang"] = 145*FU,	--410,	--145 bpm
+	["hapyhr"] = 132*FU,	--460,	--130 bpm
+	["hpyhre"] = 135*FU,	--440,	--135 bpm
+	["_metlc"] = 146*FU,	--410,	--146 bpm
+	["bcz1"] = 164*FU,
+	
+	--PTSR
+	["otmusa"] = 160*FU,	--opening
+	["otmusb"] = 160*FU,	--main
+	
+	--final demo
+	["fdemo1"] = 132*FU,	--double time
+	["fdemo2"] = 132*FU,	--double time
+	
+	["fdemo3"] = 137*FU,
+	["thzalt"] = 137*FU,
+	
+	["fdemo5"] = 180*FU,
+	["fdemo6"] = 120*FU,
+	
+	["fdemo7"] = 180*FU,
+	["fdemob"] = 140*FU,
 })
 rawset(_G,"TAKIS_BEATMETADATA",{
 	["vsboss"] = {
@@ -314,9 +389,20 @@ rawset(_G,"TAKIS_BEATMETADATA",{
 	["bcz1"] = {
 		introbeats = 15,
 	},
+	["otmusb"] = {
+		--always bump when we switch
+		events = {
+			[0] = {
+				runonce = true,
+				func = function()
+					m.cardbump = 10*FU
+				end
+			}
+		}
+	}
 })
 
-
+/*
 local gslist = {
 	[0] = 	"GS_NULL",
 	[1] = 	"GS_LEVEL",
@@ -333,6 +419,7 @@ local gslist = {
 	[12] = 	"GS_DEDICATEDSERVER",
 	[13] = 	"GS_WAITINGPLAYERS",
 }
+*/
 
 addHook("ThinkFrame", do
 	
@@ -374,7 +461,7 @@ addHook("ThinkFrame", do
 	t.isretro = (maptol & TOL_MARIO)
 	
 	m.inttic = 0
-	t.inbossmap = $ or (mapheaderinfo[gamemap].bonustype == 1)
+	t.inbossmap = (mapheaderinfo[gamemap].bonustype == 1)
 	
 	t.allowfallout = mapheaderinfo[gamemap].takis_allowfallout == nil
 	t.allowbosscards = mapheaderinfo[gamemap].takis_allowbosscards == nil
@@ -446,37 +533,40 @@ addHook("ThinkFrame", do
 	m.playercount = playerCount
 	m.takiscount = takisCount
 	
-	if t.forcekart
-	or (mapheaderinfo[gamemap].takis_karttutorial)
-		for p in players.iterate
-			if not TakisKart_Karters[p.realmo.skin]
-			or p.playerstate ~= PST_LIVE
-			or p.spectator
-			or p.inkart
-			or (p.realmo.flags & (MF_NOCLIP|MF_NOCLIPTHING|MF_NOTHINK))
-			or P_CheckDeathPitCollide(p.realmo)
-			or not P_IsValidSprite2(p.realmo,SPR2_KART)
-				continue
-			end
-			local k = P_SpawnMobjFromMobj(p.mo,0,0,0,MT_TAKIS_KART_HELPER)
-			k.target = p.realmo
-			k.angle = p.mo.angle
-			k.flags2 = $|MF2_DONTDRAW
-			p.inkart = 2
-		end
-	end
-	
-	if not (leveltime % 3*TR)
-	and ((multiplayer) and not splitscreen)
-	and not (t.noachs)
-		if m.takiscount >= 6
+	if not liteBuild
+		if t.forcekart
+		or (mapheaderinfo[gamemap].takis_karttutorial)
 			for p in players.iterate
-				if skins[p.skin].name == TAKIS_SKIN
-				and not (p.takistable.achfile & ACHIEVEMENT_TAKISFEST)
-					TakisAwardAchievement(p,ACHIEVEMENT_TAKISFEST)
+				if TakisKart_KarterData[p.realmo.skin] == nil
+				or p.playerstate ~= PST_LIVE
+				or p.spectator
+				or p.inkart
+				or (p.realmo.flags & (MF_NOCLIP|MF_NOCLIPTHING|MF_NOTHINK))
+				or P_CheckDeathPitCollide(p.realmo)
+				or not P_IsValidSprite2(p.realmo,SPR2_KART)
+					continue
 				end
+				
+				local k = P_SpawnMobjFromMobj(p.mo,0,0,0,MT_TAKIS_KART_HELPER)
+				k.target = p.realmo
+				k.angle = p.mo.angle
+				k.flags2 = $|MF2_DONTDRAW
+				p.inkart = 2
 			end
-			
+		end
+		
+		if not (leveltime % 3*TR)
+		and ((multiplayer) and not splitscreen)
+		and not (t.noachs)
+			if m.takiscount >= 6
+				for p in players.iterate
+					if skins[p.skin].name == TAKIS_SKIN
+					and not (p.takistable.achfile & ACHIEVEMENT_TAKISFEST)
+						TakisAwardAchievement(p,ACHIEVEMENT_TAKISFEST)
+					end
+				end
+				
+			end
 		end
 	end
 	
@@ -502,8 +592,11 @@ addHook("ThinkFrame", do
 	or (displayplayer and displayplayer.valid and displayplayer.takistable
 	and (displayplayer.takistable.transfo & TRANSFO_METAL))
 	or (mapheaderinfo[gamemap].takis_rakisach ~= nil)
+	or (string.lower(S_MusicName() or '') == "_conga")
 		docardbump = true
 	end
+	
+	m.docardbump = docardbump
 	
 	if docardbump
 		local pos = S_GetMusicPosition()
@@ -516,9 +609,12 @@ addHook("ThinkFrame", do
 			musicname = mapmusname
 		end
 		
-		local bpm = TAKIS_BEATMS[string.lower(musicname or '')] or 140
-		local bump = (60*MUSICRATE)/bpm
+		local bpm = TAKIS_BEATMS[string.lower(musicname or '')] or 140*FU
+		
+		local bump = FixedDiv(60*MUSICRATE, bpm)
 		local introbeats = 0
+		local beattobe = (pos / bump)
+		
 		
 		local metadata = TAKIS_BEATMETADATA[string.lower(musicname or '')]
 		if (metadata ~= nil)
@@ -534,9 +630,26 @@ addHook("ThinkFrame", do
 			if metadata.introbeats ~= nil
 				introbeats = metadata.introbeats
 			end
+			
+			--run a function when we reach this specific beat
+			if metadata.events ~= nil
+			and metadata.events[beattobe] ~= nil
+			and (metadata.events[beattobe].runonce
+			and beattobe ~= m.lastbeatscript)
+				if metadata.events[beattobe].func ~= nil
+					metadata.events[beattobe].func()
+				end
+				
+				m.lastbeatscript = beattobe
+			end
+			
+			-- -1 = "run this function every beat"
+			if metadata.events ~= nil
+			and metadata.events[-1] ~= nil
+				metadata.events[-1]()
+			end
 		end
 		
-		local beattobe = (pos / bump)
 		
 		if beattobe ~= m.lastbump
 		and beattobe > introbeats
@@ -563,8 +676,8 @@ addHook("IntermissionThinker",function(stagefailed)
 		and takis.lastss
 			if m.inttic == TR
 				if not stagefailed
-				and string.lower(G_BuildMapTitle(takis.lastmap)) ~= "black hole zone"
-					S_StartSound(nil,sfx_sptclt,p)
+				and string.lower(G_BuildMapTitle(takis.lastmap) or '') ~= "black hole zone"
+					S_StartSound(nil,sfx_sprclt,p)
 				else
 					S_StartSound(nil,sfx_altdi1,p)
 				end
@@ -591,6 +704,28 @@ addHook("KeyDown", function(key)
 		TAKIS_TITLETIME = $-10
 		if TAKIS_TITLETIME < 0 then TAKIS_TITLETIME = 0 end
 	end
+end)
+
+addHook("MobjSpawn",function(mo)
+	if not (mo and mo.valid) then return end
+	if not (mo.flags & MF_BOSS) then return end
+	
+	table.insert(TAKIS_BOSSCARDS.boss_thinkers, mo)
+end)
+
+--bossthinker replacement
+addHook("ThinkFrame",do
+	for k,mo in ipairs(TAKIS_BOSSCARDS.boss_thinkers)
+		if not (mo and mo.valid)
+			table.remove(TAKIS_BOSSCARDS.boss_thinkers, k)
+			continue
+		end
+		
+		for k, hook_func in pairs(m.boss_thinkers)
+			hook_func(mo)
+		end
+	end
+	
 end)
 
 TAKIS_FILESLOADED = $+1

@@ -23,14 +23,26 @@ local function setBossMeter(p, boss)
 		return;
 	end
 	
+	if (bosscards and bosscards.mo and bosscards.mo.valid)
+	and (bosscards.mo.type == boss.type)
+		--technically the same guy
+		return
+	end
+	
 	bosscards.mo = boss;
+	
+	local takis = p.takistable
+	local title = takis.HUD.bosstitle
 	
 	if not TAKIS_NET.allowbosscards
 		return
 	end
 	
-	local takis = p.takistable
-	local title = takis.HUD.bosstitle
+	--we've already seen this guy
+	if (p.takis_lastrealmaplol == gamemap)
+		return
+	end
+	
 	title.takis[1],title.takis[2] = unpack(title.basetakis)
 	title.egg[1],title.egg[2] = unpack(title.baseegg)
 	title.vs[1],title.vs[2] = unpack(title.basevs)
@@ -58,6 +70,7 @@ local function bossThink(mo)
 			continue;
 		end
 		
+		
 		if (P_CheckSight(mo, p.mo))
 			local updateboss = false;
 
@@ -69,7 +82,14 @@ local function bossThink(mo)
 				-- Another boss exists already, so only assume that they're not fighting the boss when
 				updateboss = (not P_CheckSight(bosscards.mo, p.mo));
 			end
-
+			
+			-- bypass his omnipresence
+			if (mo.type == MT_OLDK)
+				if R_PointToDist2(mo.x, mo.y, p.mo.x, p.mo.y) >= 512*mo.scale
+					updateboss = false
+				end
+			end
+			
 			if (updateboss == true)
 				setBossMeter(p, mo);
 			end
@@ -96,12 +116,21 @@ end
 local function bossMeterThink(p)
 	if (p.takistable == nil) then return end
 	
+	if leveltime > 5
+		p.takis_lastrealmaplol = gamemap
+		if not TAKIS_NET.inbossmap
+			p.takis_lastrealmaplol = nil
+		end
+	end
+	
 	if (p.takistable.HUD.bosscards == nil)
 		return;
 	end
 	
 	local takis = p.takistable
 	local bosscards = takis.HUD.bosscards
+	
+	if takis.inChaos then return end
 	
 	--Tprtable("boss",bosscards)
 	if (bosscards.cards > 0)
@@ -169,14 +198,12 @@ local function bossMeterThink(p)
 end
 
 local function isMobjTypeValid(mt)
-	if (pcall(do return _G[mt] end))
-		return _G[mt];
-	else
-		return nil;
-	end
+	return TakisMT_Exists(mt)
 end
 
 local function mapSet()
+	if not (gametyperules & GTR_SPAWNENEMIES) then return end
+	
 	-- Check for new addon bosses
 	for k,v in pairs(addonbosses) do
 		local mt = isMobjTypeValid(k);
@@ -208,10 +235,14 @@ local function mapSet()
 
 end
 
-addHook("MapChange", mapSet);
-addHook("BossThinker", bossThink);
+-- called in compat.lua
+--not TAKIS_BOSSCARDS cause uhhhh
+TAKIS_MISC.mapSet = mapSet
+
 addHook("MobjDamage", bossHurt);
 addHook("MobjDeath", bossHurt);
 addHook("PlayerThink",bossMeterThink)
+
+table.insert(TAKIS_MISC.boss_thinkers, bossThink)
 
 TAKIS_FILESLOADED = $+1

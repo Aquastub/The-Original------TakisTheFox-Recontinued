@@ -5,6 +5,7 @@
 
 --happy hour stuff
 local SSF_REALEXIT = 1<<7
+local liteBuild = dofile("liteBuild.lua")
 
 local function L_ZCollide(mo1,mo2)
 	if mo1.z > mo2.height+mo2.z then return false end
@@ -58,17 +59,98 @@ rawset(_G,"GetHappyHourMusic",function()
 	end
 	
 	song,songend = string.lower($1),string.lower($2)
-		
+	
 	return nomus,noendmus,song,songend
 end)
 
+rawset(_G,"HH_Reset",function()
+	hh.happyhour = false
+	hh.autohh = false
+	
+	hh.timelimit = 0
+	hh.timeleft = 0
+	hh.time = 0
+	
+	hh.trigger = 0
+	hh.exit = 0
+	
+	hh.gameover = false
+	hh.gameovertics = 0
+	
+	hh.othergt = false --gametype == GT_PTSPICER
+end)
+
+rawset(_G,"HH_CanDoHappyStuff",function(p)
+	local should = false
+	if hh.othergt
+		--summa
+		local do2 = false
+		if skins[p.skin].name ~= TAKIS_SKIN
+			do2 = (p.takistable.io.morehappyhour == 1) and true or false
+		else
+			do2 = (p.takistable.io.nohappyhour == 0) and true or false
+		end
+		
+		should = do2
+	else
+		should = true
+	end
+	return should
+end)
+
+addHook("MapChange",HH_Reset)
+
+local function UpdateImportantStuff()
+	hh.nosong,hh.noendsong,hh.song,hh.songend = GetHappyHourMusic()
+	
+	if (gametype == GT_PTSPICER)
+		if not (TAKIS_DEBUGFLAG & DEBUG_NOPTSRHH)
+			hh.othergt = true
+			hh.happyhour = PTSR.pizzatime --and (PTSR.gameover == false)
+			hh.timelimit = CV_PTSR.timelimit.value*TICRATE*60 or 0
+			hh.timeleft = PTSR.timeleft
+			hh.time = PTSR.pizzatime_tics
+			hh.overtime = hh.timeleft <= 0 and hh.happyhour
+			hh.gameover = PTSR.gameover
+			hh.gameovertics = PTSR.intermission_tics or PTSR.gameover_tics
+			return
+		else
+			hh.othergt = true
+		end
+	end
+end
+
+--we're done here, no need for anything else
+if liteBuild
+	addHook("ThinkFrame", UpdateImportantStuff)
+	TAKIS_FILESLOADED = $ + 1
+	return
+end
+
+local takis_faces = {
+	--small side
+	["TAKI_SS1"] = true,
+	["TAKI_SS2"] = true,
+	
+	--big side
+	["TAKI_BS1"] = true,
+	["TAKI_BS2"] = true,
+	
+	--small flat
+	["TAKI_SF1"] = true,
+	["TAKI_SF2"] = true,
+	
+	--big flat
+	["TAKI_BF1"] = true,
+	["TAKI_BF2"] = true,
+}
 local oppositefaces = {
 	--awake to asleep
-	["TAKISBK1"] = "TAKISBK2",
-	["TKISBKB1"] = "TKISBKB2",
+	["TAKI_SS1"] = "TAKI_SS2",
+	["TAKI_BS1"] = "TAKI_BS2",
 	--asleep to awake
-	["TAKISBK2"] = "TAKISBK1",
-	["TKISBKB2"] = "TKISBKB1",
+	["TAKI_SF1"] = "TAKI_SF2",
+	["TAKI_BF1"] = "TAKI_BF2",
 }
 
 local function fofsolids()
@@ -76,23 +158,21 @@ local function fofsolids()
 		return
 	end
 	
-	--TODO: change texture flats too
 	for sec in sectors.iterate
 		for rover in sec.ffloors()
 			if not rover.valid then continue end
 			local side = rover.master.frontside
 			
-			if not (side.midtexture == R_TextureNumForName("TAKISBK2")
-			or side.midtexture == R_TextureNumForName("TAKISBK1")
-			or side.midtexture == R_TextureNumForName("TKISBKB1")
-			or side.midtexture == R_TextureNumForName("TKISBKB2"))
+			local mid_name = string.sub(R_TextureNameForNum(side.midtexture),1,8)
+			
+			if not takis_faces[mid_name]
 				continue
 			end
 			
 			local oppositeface = oppositefaces[
-					string.sub(R_TextureNameForNum(side.midtexture),1,8)
-				]
-				
+				mid_name
+			]
+			
 			--???????
 			if oppositeface == nil then continue end
 			
@@ -161,29 +241,42 @@ rawset(_G,"HH_Trigger",function(actor,player,timelimit)
 			if (modeattacking)
 			or (ultimatemode)
 			or (p.starpostnum == TAKIS_NET.maxpostcount+32)
+			or not (actor and actor.valid)
 				starpoststuff = false
 			end
 			if starpoststuff
+				p.old_starpoststuff = {
+					x = p.starpostx,
+					y = p.starposty,
+					z = p.starpostz,
+					time = p.starposttime,
+					angle = p.starpostangle,
+					scale = p.starpostscale,
+					num = p.starpostnum,
+				}
+				
 				--takis vars?
-				p.starpostx = actor.x/FU
-				p.starposty = actor.y/FU
-				p.starpostz = (GetActorZ(actor,actor,2)/FU)
+				p.starpostx = (actor and actor.x or p.realmo.x)/FU
+				p.starposty = (actor and actor.y or p.realmo.y)/FU
+				p.starpostz = (actor and GetActorZ(actor,actor,2) or GetActorZ(p.realmo,p.realmo,2))/FU
 				p.starposttime = p.realtime
-				p.starpostangle = actor.angle
+				p.starpostangle = (actor and actor.angle or p.realmo.angle)
 				p.starpostscale = p.realmo.scale
 				p.starpostnum = TAKIS_NET.maxpostcount+32
 				local takis = p.takistable
 				takis.HUD.rthh.sptic = 3*TR
 			end
 			
-			P_SetOrigin(p.realmo,
-				actor.x,
-				actor.y,
-				GetActorZ(actor,actor,2) + (actor.scale*10*P_MobjFlip(actor))
-			)
+			if (actor and actor.valid)
+				P_SetOrigin(p.realmo,
+					actor.x,
+					actor.y,
+					GetActorZ(actor,actor,2) + (actor.scale*10*P_MobjFlip(actor))
+				)
+			end
 		end
 		
-		if not (actor and actor.valid) then return end
+		--if not (actor and actor.valid) then return end
 		
 		local tag = nil
 		local activator = actor
@@ -234,40 +327,6 @@ rawset(_G,"HH_Trigger",function(actor,player,timelimit)
 	end
 end)
 
-rawset(_G,"HH_Reset",function()
-	hh.happyhour = false
-	hh.autohh = false
-	
-	hh.timelimit = 0
-	hh.timeleft = 0
-	hh.time = 0
-	
-	hh.trigger = 0
-	hh.exit = 0
-	
-	hh.gameover = false
-	hh.gameovertics = 0
-	
-	hh.othergt = false --gametype == GT_PTSPICER
-end)
-
-rawset(_G,"HH_CanDoHappyStuff",function(p)
-	local should = false
-	if hh.othergt
-		--summa
-		local do2 = false
-		if skins[p.skin].name ~= TAKIS_SKIN
-			do2 = (p.takistable.io.morehappyhour == 1) and true or false
-		else
-			do2 = (p.takistable.io.nohappyhour == 0) and true or false
-		end
-		
-		should = do2
-	else
-		should = true
-	end
-	return should
-end)
 
 local function CheckpointSequence(p,trig)
 	if hh.happyhour then return end
@@ -275,6 +334,7 @@ local function CheckpointSequence(p,trig)
 	
 	--if we're spawning from an happy hour end, start it again
 	if p.starpostnum == TAKIS_NET.maxpostcount+32
+	and (CV_TAKIS.happytime.value)
 		local me = p.realmo
 		
 		HH_Reset()
@@ -318,27 +378,9 @@ local function CheckpointSequence(p,trig)
 	end
 end
 
-addHook("MapChange",HH_Reset)
-
 addHook("ThinkFrame",do
 	
-	hh.nosong,hh.noendsong,hh.song,hh.songend = GetHappyHourMusic()
-	
-	if (gametype == GT_PTSPICER)
-		if not (TAKIS_DEBUGFLAG & DEBUG_NOPTSRHH)
-			hh.othergt = true
-			hh.happyhour = PTSR.pizzatime --and (PTSR.gameover == false)
-			hh.timelimit = CV_PTSR.timelimit.value*TICRATE*60 or 0
-			hh.timeleft = PTSR.timeleft
-			hh.time = PTSR.pizzatime_tics
-			hh.overtime = hh.timeleft <= 0 and hh.happyhour
-			hh.gameover = PTSR.gameover
-			hh.gameovertics = PTSR.intermission_tics or PTSR.gameover_tics
-			return
-		else
-			hh.othergt = true
-		end
-	end
+	UpdateImportantStuff()
 	
 	if hh.othergt
 	and not (TAKIS_DEBUGFLAG & DEBUG_NOPTSRHH)
@@ -539,10 +581,7 @@ mobjinfo[MT_HHTRIGGER] = {
 }
 
 addHook("MobjSpawn",function(mo)
---	mo.height,mo.radius = $1*2,$2*2
 	mo.shadowscale = mo.scale*9/10
-	--mo.spritexoffset = 19*FU
-	--mo.spriteyoffset = 26*FU
 	mo.takis_flingme = false
 	
 end,MT_HHTRIGGER)
@@ -921,6 +960,13 @@ addHook("MapLoad", function(mapid)
 	local door
 	local trig
 	
+	local start_position = {}
+	local sign_position = {}
+	
+	-- like golden pyramid, or antonblast level 12
+	--TODO: properly reverse, dont just swap positions
+	local reversed = (TAKIS_MISC.forcereversehh[string.lower(G_BuildMapTitle(gamemap))] == true) or (mapheaderinfo[gamemap].takis_hh_reversed)
+	
 	--spawn our hh things
 	--this seems REALLY bad, iterating all of this x3 on load
 	for mt in mapthings.iterate
@@ -952,17 +998,21 @@ addHook("MapLoad", function(mapid)
 				for mt in mapthings.iterate
 					--exit
 					if mt.type == 1
-						--print("ASDSD")
-						--print(mt.angle,mt.angle*FU)
-						--local x,y = ReturnTrigAngles(FixedAngle(mt.angle*FU))
 						local px,py,pz  = mt.x*FU,mt.y*FU,mt.z*FU
 						door = P_SpawnMobj(px,py,pz,MT_HHEXIT)
 						hasdoor = true
 						local z = P_FloorzAtPos(door.x,door.y,door.z,door.height)
 						P_SetOrigin(door,door.x,door.y,z)
+						
+						start_position = {
+							x = px,
+							y = py,
+							z = z
+						}
 					end
 				end
 			end
+		
 		else
 			local d = doorheader
 			door = P_SpawnMobj(d.x*FU,d.y*FU,d.z*FU,MT_HHEXIT)
@@ -1002,6 +1052,7 @@ addHook("MapLoad", function(mapid)
 							mt.z*FU,
 							MT_HHTRIGGER
 						)
+						trig.flags = $ &~MF_SOLID
 						local z = P_FloorzAtPos(trig.x,trig.y,trig.z,trig.height)
 						
 						trig.angle = FixedAngle(mt.angle*FU)
@@ -1011,8 +1062,7 @@ addHook("MapLoad", function(mapid)
 						end
 						P_SetOrigin(trig,trig.x,trig.y,z)
 						trig.shadowscale = trig.scale*9/10
-						--trig.spritexoffset = 19*FU
-						--trig.spriteyoffset = 26*FU
+						
 						trig.takis_flingme = false
 						trig.spritexscale = 2*FU
 						trig.spriteyscale = 2*FU
@@ -1020,10 +1070,19 @@ addHook("MapLoad", function(mapid)
 						
 						if (mt.mobj and mt.mobj.valid) then P_RemoveMobj(mt.mobj) end
 						hassign = true
+						
+						sign_position = {
+							x = trig.x,
+							y = trig.y,
+							z = z
+						}
+						
+						break
 					end
 					
 				end
 			end
+		
 		else
 			local t = trigheader
 			trig = P_SpawnMobj(
@@ -1065,6 +1124,26 @@ addHook("MapLoad", function(mapid)
 				hasexit = true
 			end
 		end
+		
+		--swap positions
+		if reversed
+			P_SetOrigin(door,
+				sign_position.x,
+				sign_position.y,
+				sign_position.z
+			)
+			P_SetOrigin(trig,
+				start_position.x,
+				start_position.y,
+				start_position.z
+			)
+			consoleplayer.realmo.z = trig.z + trig.height
+		end
+		
+		P_ZMovement(door)
+		P_ZMovement(trig)
+		
+		trig.flags = $|MF_SOLID
 	end
 	
 	CheckpointSequence(consoleplayer,trig)

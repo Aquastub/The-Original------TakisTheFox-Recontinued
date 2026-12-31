@@ -1,6 +1,7 @@
 /*	HEADER
-	Draws textboxes
+	Textbox Drawing separated from main file
 	
+	CREDITS: CloneFigher (original hud code)
 */
 
 --This needs to draw OVER takis hud, so execute this after
@@ -122,6 +123,7 @@ hud.add(function(v, player)
 	end
 	
     if not player.textBox or not player.textBox.tree then return end
+	if not player.textBox.takisbox then return end
     local tb = player.textBox
     local box = tb.tree[tb.current]
     local xt = -700*FU

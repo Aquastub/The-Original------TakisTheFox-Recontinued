@@ -40,13 +40,17 @@ local function enemyCollide(rag,found)
 	if rag.type ~= MT_TAKIS_BADNIK_RAGDOLL
 	or rag.bigbox
 		range = 420*rag.scale
+		
+		if rag.intwod
+			range = 128*rag.scale
+		end
 	end
 	
 	if not (found and found.valid) then return end
 	if not (found.health) then return end
 	--if not (L_ZCollide(rag,found)) then return end
 	if not rag.bigbox
-		if (rag.z > found.z + (found.height*3/2)) then return end
+		if (rag.z-(rag.height*3/2) > found.z) then return end
 		if (rag.z + (rag.height*3/2) < found.z) then return end
 	else
 		if (rag.z > found.z + range) then return end
@@ -55,8 +59,16 @@ local function enemyCollide(rag,found)
 	if (R_PointToDist2(found.x, found.y, rag.x, rag.y) > range) then return end
 	if (found.takis_nocollateral == true) then return end
 	if (found.alreadykilledthis) then return end
+	--but dont kill us bro!!
+	if (found == rag.parent2) then return end
 	
-	if CanFlingThing(found,MF_ENEMY|MF_BOSS,true)
+	if found.type == MT_TNTBARREL
+		P_KillMobj(found, rag, rag.parent2)
+	end
+	
+	local foundthing = false
+	
+	if CanFlingThing(rag.parent2.player, found,MF_ENEMY|MF_BOSS|MF_SHOOTABLE,true, MF_MONITOR)
 		found.alreadykilledthis = true
 		
 		SpawnEnemyGibs(rag,found)
@@ -65,14 +77,20 @@ local function enemyCollide(rag,found)
 		sfx.flags2 = $|MF2_DONTDRAW
 		S_StartSound(sfx,sfx_smack)
 		SpawnRagThing(found,rag,rag.parent2)
+		foundthing = true
 	elseif (SPIKE_LIST[found.type] == true)
 	and (found.takis_nocollateral ~= true)
 		found.alreadykilledthis = true
 		P_KillMobj(found,rag,rag.parent2)
+		foundthing = true
 	end
 	if (rag and rag.valid)
 	and (rag.parent2 and rag.parent2.valid)
 		rag.parent2.player.scoreadd = 0
+	end
+	
+	if foundthing
+		rag.takis_colatwait = 3
 	end
 end
 
@@ -113,9 +131,9 @@ addHook("MobjThinker", function(ai)
 	
 	if not ai.old
 		local transnum = numtotrans[((ai.timealive*2/3)+1) %9]
-		ai.frame = ai.takis_frame|transnum
+		ai.frame = (ai.takis_frame &~FF_TRANSMASK)|transnum
 	else
-		if (leveltime % 6) > 3
+		if (leveltime % 6) > 2
 			ai.frame = ai.takis_frame
 		else
 			ai.frame = ai.takis_frame|FF_TRANS30
@@ -131,7 +149,7 @@ addHook("MobjThinker", function(ai)
 		end
 	end
 	
-	if ai.timealive > 5
+	if ai.timealive > (ai.old and 5 or 10)
 		P_RemoveMobj(ai)
 		p.takistable.afterimagecount = $-1
 		return
@@ -157,25 +175,14 @@ addHook("MobjThinker", function(rag)
 	
 	--do hitboxes
 	if (TAKIS_NET.collaterals and not intwod)
-		--make hitting stuff more generous
-		/*
-		local oldbox = {rag.radius,rag.height}
-		rag.radius,rag.height = $1*2, $2*2
-		
-		local oldpos = {rag.x,rag.y,rag.z}
-		P_SetOrigin(rag,oldpos[1],oldpos[2],
-			oldpos[3]-(rag.height/2*P_MobjFlip(rag))
-		)
-		*/
-		local px = rag.x
-		local py = rag.y
-		local br = 100*rag.scale
-		--local range = rag.radius--*5/2 --FixedDiv(rag.radius*5/2,2*FU)
-		searchBlockmap("objects", enemyCollide, rag, px-br, px+br, py-br, py+br)
-		/*
-		rag.radius,rag.height = unpack(oldbox)
-		P_SetOrigin(rag,oldpos[1],oldpos[2],oldpos[3])
-		*/
+		if not rag.takis_colatwait
+			local px = rag.x
+			local py = rag.y
+			local br = 100*rag.scale
+			searchBlockmap("objects", enemyCollide, rag, px-br, px+br, py-br, py+br)
+		else
+			rag.takis_colatwait = $-1
+		end
 	end
 	--
 	
@@ -200,12 +207,6 @@ addHook("MobjThinker", function(rag)
 			nil,
 			15,20
 		)
-			
-		/*
-		for i = 0, 34
-			A_BossScream(rag,1,MT_SONIC3KBOSSEXPLODE)
-		end
-		*/
 		
 		local rad = 1200*rag.scale
 		for p in players.iterate
@@ -216,14 +217,15 @@ addHook("MobjThinker", function(rag)
 				continue
 			end
 			
-			if (FixedHypot(m2.x-rag.x,m2.y-rag.y) <= rad)
-				DoQuake(p,
-					FixedMul(
-						100*FU, FixedDiv( rad-FixedHypot(m2.x-rag.x,m2.y-rag.y),rad )
-					),
-					17
-				)
-			end
+			local distance = FixedHypot(m2.x - rag.x,m2.y - rag.y)
+			if distance > rad then continue end
+			
+			DoQuake(p,
+				FixedMul(
+					100*FU, FixedDiv(rad - distance, rad)
+				),
+				17
+			)
 		end
 		
 		--collaterals
@@ -237,6 +239,8 @@ addHook("MobjThinker", function(rag)
 			helper.fuse = 5
 			helper.parent2 = rag.parent2
 			helper.bigbox = true
+			helper.in2d = intwod
+			P_Thrust(helper,helper.angle,75*helper.scale)
 			searchBlockmap("objects", enemyCollide,
 				/*
 				if found and found.valid
@@ -252,14 +256,18 @@ addHook("MobjThinker", function(rag)
 				end
 				*/
 			helper, px-br, px+br, py-br, py+br)		
+			if (helper and helper.valid)
+				P_RemoveMobj(helper)
+			end
 		end
-
+		
 		local f = P_SpawnGhostMobj(rag)
 		f.flags2 = $|MF2_DONTDRAW
 		f.fuse = 2*TR
 		S_StartSound(f,sfx_tkapow)
+		
 		--wtfsonic
-		if (f.sprite == SPR_PLAY)
+		if (f.sprite == SPR_PLAY and f.skin)
 			local dead = P_SpawnMobjFromMobj(f,0,0,0,MT_THOK)
 			
 			dead.fuse = -1
@@ -283,46 +291,74 @@ end, MT_TAKIS_BADNIK_RAGDOLL)
 
 addHook("MobjThinker",function(gib)
 	if not (gib and gib.valid) then return end
+	if gib.angleroll == nil then return end
 	
-	local grav = P_GetMobjGravity(gib)
-	grav = $*3/5
-	gib.momz = $+(grav*P_MobjFlip(gib))
+	if (gib.hitlag)
+		gib.hitlag = $ - 1
+		gib.spritexscale = 2*FU
+		gib.spriteyscale = FU/2
+		
+		if gib.hitlag == 0
+			local frac = FU*3/4
+			
+			gib.momx,gib.momy = FixedMul($1, frac),FixedMul($2, frac)
+		end
+		return true
+	end
+	gib.spritexscale = FU
+	gib.spriteyscale = FU
+	
+	local grav = P_GetMobjGravity(gib)*3/5
+	gib.momz = $+grav
 	
 	if not TAKIS_NET.noeffects
 		gib.rollangle = $+(gib.angleroll or 0)
 	end
 	
-	gib.speed = FixedHypot(gib.momx,gib.momy)
+	--gib.speed = FixedHypot(gib.momx,gib.momy)
 	gib.angle = $+gib.angleadd
 	
-	if (P_IsObjectOnGround(gib)
-	and not gib.bounced)
+	gib.bouncecount = $ or 0
+	if P_IsObjectOnGround(gib)
+	and not (gib.bounced or gib.flags & MF_NOCLIPHEIGHT)
+		gib.momz = -FixedMul((gib.lastmomz ~= nil and gib.lastmomz or gib.momz), tofixed("0.89"))
+		
 		if not gib.iwillbouncetwice
 			gib.flags = $|MF_NOCLIPHEIGHT|MF_NOCLIP
-			gib.bounced = true
-			gib.tics = 3*TR
-			L_ZLaunch(gib,
-				(gib.lessbounce and P_RandomRange(2,4) or P_RandomRange(4,9))
-				*FU+P_RandomFixed()
-			)
 		else
 			gib.iwillbouncetwice = nil
-			gib.lessbounce = true
-			L_ZLaunch(gib,P_RandomRange(6,9)*FU+P_RandomFixed())
 		end
+		gib.tics = 6*TR
+		
+		gib.bouncecount = $ + 1
+		gib.hitlag = P_RandomRange(1,5)
+		gib.spritexscale = 2*FU
+		gib.spriteyscale = FU/2
 	end
+	
+	if gib.lastmomz ~= nil
+	and abs(gib.lastmomz) < 3*gib.scale
+	and (gib.bouncecount >= 2)
+		gib.bounced = true
+	end
+	gib.lastmomz = gib.momz
 end,MT_TAKIS_GIB)
 
 addHook("MobjMoveBlocked",function(gib)
 	if gib.flags & MF_NOCLIP then return end
 	if gib.bounced then return end
+	
+	local speed = R_PointToDist2(0,0,gib.momx, gib.momy)/2
 	P_BounceMove(gib)
-	gib.angle = FixedAngle(AngleFixed($)+180*FU)
+	gib.angle = $ + ANGLE_180
+
+	gib.momx = P_ReturnThrustX(nil,gib.angle, speed)
+	gib.momy = P_ReturnThrustY(nil,gib.angle, speed)
 end,MT_TAKIS_GIB)
 
 --thinker to make it independant of state actions
-addHook("MobjThinker",FollowThink,MT_TAKIS_SWEAT)
 addHook("MobjThinker",FollowThink,MT_SOAP_SUPERTAUNT_FLYINGBOLT)
+addHook("MobjThinker",FollowThink,MT_TAKIS_SWEAT)
 
 addHook("MobjThinker",function(mo)
 	if not (mo and mo.valid)
@@ -337,6 +373,12 @@ addHook("MobjThinker",function(mo)
 	local p = mo.target.player
 	local me = p.mo
 	local takis = p.takistable
+	
+	--Cool
+	if not (me and me.valid)
+		P_KillMobj(mo)
+		return
+	end
 	
 	mo.timealive = takis.tauntjointime
 	
@@ -358,6 +400,7 @@ addHook("MobjThinker",function(mo)
 			(me.z + me.height - mo.height) - (me.height)
 		)
 	elseif (me and me.valid)
+		mo.eflags = $ &~MFE_VERTICALFLIP
 		P_MoveOrigin(mo,
 			me.x,
 			me.y,
@@ -368,8 +411,10 @@ addHook("MobjThinker",function(mo)
 end,MT_TAKIS_TAUNT_JOIN)
 
 addHook("MobjThinker",function(gem)
-	local tics = {6,16}
 	if not (gem and gem.valid) then return end
+	if (maptol & TOL_NIGHTS or TAKIS_NET.inspecialstage) then return end
+	
+	local tics = {6,16}
 	
 	if not (gem.soda and gem.soda.valid)
 	and (gem.health)
@@ -455,63 +500,22 @@ addHook("MobjThinker",function(s)
 	end
 end,MT_ARMAGEDDON_ORB)
 
-addHook("BossThinker", function(mo)
-	if not mo.health
-	and mo.aTakisFUCKINGkilledME
-		if mo.isFUCKINGdeadtimer == nil
-			mo.isFUCKINGdeadtimer = 0
-		else
-			mo.isFUCKINGdeadtimer = $+1
-		end
-		
-		if mo.isFUCKINGdeadtimer < 5
-		and (mo.isFUCKINGdeadtimer % 3) == 0
-			TakisFancyExplode(mo.takisThatFUCKINGkilledMe,
-				mo.x, mo.y, mo.z,
-				P_RandomRange(60,64)*mo.scale,
-				16,
-				nil,
-				15,20
-			)
-			S_StartSound(mo,sfx_tkapow)
-		end
-		
-		if mo.isFUCKINGdeadtimer <= TR*3/2
-		and (mo.isFUCKINGdeadtimer % 3) == 0
-			local rad = mo.radius*2/mo.scale
-			local height = mo.height*2/mo.scale
-			local thok = P_SpawnMobjFromMobj(mo,
-				P_RandomRange(-rad,rad)*mo.scale,
-				P_RandomRange(-rad,rad)*mo.scale,
-				P_RandomRange(-height/2,height*3/2)*mo.scale,
-				MT_THOK
-			)
-			SpawnBam(thok,true)
-			P_RemoveMobj(thok)
-		end
-	end
-	
-	if TAKIS_BOSSCARDS.bossprefix[mo.type] == nil then return end
-	
-	if (mo.target and mo.target.valid)
-	and (mo.target.player and mo.target.player.valid)
-		mo.p_target = mo.target
-	end
-	
-end)
-
 addHook("MobjThinker",function(drone)
 	if not (drone and drone.valid)
 		return
 	end
 	
 	if not (maptol & TOL_NIGHTS)
+	or modeattacking
+	or multiplayer
+	or not G_IsSpecialStage(gamemap)
 		return
 	end
 	
+	if not CV_TAKIS.happytime.value then return end
+	
 	if not (drone.flags & MF_NOGRAVITY)
 	and drone.hadnograv
-	and not multiplayer
 		local coolp = server
 		local i = 0
 		for p in players.iterate
@@ -562,21 +566,71 @@ addHook("MobjThinker",function(fling)
 			fuse = 20,
 		}
 	)
+	
+	fling.justbumped = $ and max($-1,0) or 0
+	
+	if fling.z + fling.momz <= fling.floorz
+	or fling.z + fling.height + fling.momz >= fling.ceilingz
+		SpawnBam(fling, true)
+		
+		TakisFancyExplode(fling.tracer,
+			fling.x, fling.y, fling.z,
+			P_RandomRange(60,64)*fling.scale,
+			32,
+			nil,
+			15,20
+		)
+		
+		local rad = 1028*fling.scale
+		for p in players.iterate
+			
+			local m2 = p.realmo
+			
+			if not m2 or not m2.valid
+				continue
+			end
+			
+			local distance = FixedHypot(m2.x - fling.x,m2.y - fling.y)
+			if distance > rad then continue end
+			
+			DoQuake(p,
+				FixedMul(
+					100*FU, FixedDiv(rad - distance, rad)
+				),
+				17
+			)
+		end
+		
+		local f = P_SpawnGhostMobj(fling)
+		f.flags2 = $|MF2_DONTDRAW
+		f.fuse = 2*TR
+		S_StartSound(f,sfx_tkapow)
+		
+		P_RemoveMobj(fling)
+	end
+end,MT_TAKIS_FLINGSOLID)
 
-	/*
-	if not (leveltime % 5)
-		local dust = P_SpawnMobjFromMobj(fling,0,0,fling.height/2,MT_SPINDUST)
-		dust.scale = FixedMul(2*FU,fling.scale)
-		dust.destscale = fling.scale/4
-		dust.scalespeed = FU/4
-		dust.fuse = 10
+addHook("MobjMoveBlocked",function(car, thing,line)
+	if ((thing) and (thing.valid)) or ((line) and (line.valid))
+		local oldangle = car.angle
+		if thing and thing.valid
+			
+			if (thing.flags & MF_MONITOR)-- and thing.health)
+				return false
+			end
+			K_KartBouncing(false,car,thing)
+			
+		elseif line and line.valid
+			P_BouncePlayerMove(nil,car,car,false, line)
+		end
+		
+		local bam = SpawnBam(car)
+		bam.scale = $/2
+		
+		S_StartSound(car,sfx_s3k49)
+		
+		return true
 	end
-	if (fling.momz*P_MobjFlip(fling) < -10*fling.scale)
-		fling.rollangle = $+FixedAngle(fling.momz*P_MobjFlip(fling))
-	else
-		fling.rollangle = $-FixedAngle(10*fling.scale)
-	end
-	*/
 	
 end,MT_TAKIS_FLINGSOLID)
 
@@ -802,6 +856,8 @@ addHook("TouchSpecial", function(post,touch)
 			)
 			post.activators.first[touch] = true
 			S_StartSound(post,sfx_ponglr)
+			
+			touch.player.starpost_time = touch.player.realtime
 		end
 	end
 	
@@ -898,114 +954,82 @@ addHook("MobjThinker",function(me)
 		end
 	end
 	
+	if not (displayplayer and displayplayer.valid) then return end
+	local p = displayplayer
+	
 	local br = 215*me.scale
 	
-	for p in players.iterate
-		if p and p.valid
-		and p.realmo.health
-		and P_CheckSight(me,p.realmo)
-				
-			if p.realmo.skin ~= TAKIS_SKIN
-				continue
+	--You cant even interact with this
+	if (p.spectator) then return end
+	
+	if p and p.valid
+	and p.realmo.health
+	and P_CheckSight(me,p.realmo)
+		
+		if p.realmo.skin ~= TAKIS_SKIN
+			return
+		end
+		
+		if p.starpostnum < me.health
+			return
+		end
+		
+		local dx = me.x-p.realmo.x
+		local dy = me.y-p.realmo.y
+		
+		if FixedHypot(dx,dy) > br
+			return
+		end
+		
+		do
+			local found = p.realmo
+			
+			local facingang = R_PointToAngle(me.x,me.y)
+			
+			--card
+			local card = P_SpawnMobjFromMobj(me,
+				P_ReturnThrustX(nil,facingang,-64*FU),
+				P_ReturnThrustY(nil,facingang,-64*FU),
+				me.height/4+(FU*10),
+				MT_UNKNOWN
+			)
+			card.sprite = SPR_HTCD
+			card.fuse = 2
+			if me.activators.cards[found] == true
+				card.frame = B|FF_TRANS50
+			else
+				card.frame = A
 			end
 			
-			if p.starpostnum < me.health
-				continue
-			end
+			card.frame = $|FF_PAPERSPRITE
+			card.angle = facingang + ANGLE_90
 			
-			local dx = me.x-p.realmo.x
-			local dy = me.y-p.realmo.y
-			
-			if FixedHypot(dx,dy) > br
-				continue
-			end
-			
-			--thanks Monster Iestyn for this!
-			if (p and p == displayplayer)
-				local found = p.realmo
-				
-				local facingang = R_PointToAngle(me.x,me.y)
-				
-				/*
-				local x,y = ReturnTrigAngles(R_PointToAngle2(me.x,me.y, camera.x,camera.y))
-				if not camera.chase
-					x,y = ReturnTrigAngles(R_PointToAngle2(me.x,me.y, found.x,found.y))
-				end
-				if found.flags2 & MF2_TWOD
-				or twodlevel
-					x,y = ReturnTrigAngles(InvAngle(R_PointToAngle(found.x,found.y)))
-				end
-				*/
-				
-				--card
-				local card = P_SpawnMobjFromMobj(me,
-					P_ReturnThrustX(nil,facingang,-64*me.scale),
-					P_ReturnThrustY(nil,facingang,-64*me.scale),
-					me.height/4+(FU*10),
-					MT_UNKNOWN
-				)
-				card.sprite = SPR_HTCD
-				card.tics = 2		
-				if me.activators.cards[found] == true
-					card.frame = B|FF_TRANS50
-				else
-					card.frame = A
-				end
-				
-				card.frame = $|FF_PAPERSPRITE
-				card.angle = facingang + ANGLE_90
-				
-				/*
-				if found.flags2 & MF2_TWOD
-				or twodlevel
-					card.angle = (R_PointToAngle(me.x,me.y))-ANGLE_90
-				else
-					if camera.chase
-						card.angle = (R_PointToAngle2(me.x,me.y, camera.x,camera.y))-ANGLE_90
-					else
-						card.angle = (R_PointToAngle2(me.x,me.y, found.x,found.y))-ANGLE_90					
-					end
-				end
-				*/
-				P_SetOrigin(card, card.x,card.y,card.z)
-				--
+			P_SetOrigin(card, card.x,card.y,card.z)
+			--
 
-				--combo
-				local combo = P_SpawnMobjFromMobj(me,
-					P_ReturnThrustX(nil,facingang,-64*me.scale),
-					P_ReturnThrustY(nil,facingang,-64*me.scale),
-					me.height/4-(FU*10),
-					MT_UNKNOWN
-				)
-				combo.sprite = SPR_CMBB
-				combo.tics = 2		
-				if me.activators.combo[found] == true
-					combo.frame = B|FF_TRANS50
-				else
-					combo.frame = A
-				end
-				local scale =  FU/2
-				combo.spritexscale = scale
-				combo.spriteyscale = scale
-				
-				combo.frame = $|FF_PAPERSPRITE
-				combo.angle = facingang + ANGLE_90
-				
-				/*
-				if found.flags2 & MF2_TWOD
-				or twodlevel
-					combo.angle = (R_PointToAngle(me.x,me.y))-ANGLE_90
-				else
-					if camera.chase
-						combo.angle = (R_PointToAngle2(me.x,me.y, camera.x,camera.y))-ANGLE_90
-					else
-						combo.angle = (R_PointToAngle2(me.x,me.y, found.x,found.y))-ANGLE_90
-					end
-				end
-				*/
-				P_SetOrigin(combo, combo.x,combo.y,combo.z)
-				--
+			--combo
+			local combo = P_SpawnMobjFromMobj(me,
+				P_ReturnThrustX(nil,facingang,-64*FU),
+				P_ReturnThrustY(nil,facingang,-64*FU),
+				me.height/4-(FU*10),
+				MT_UNKNOWN
+			)
+			combo.sprite = SPR_CMBB
+			combo.fuse = 2
+			if me.activators.combo[found] == true
+				combo.frame = B|FF_TRANS50
+			else
+				combo.frame = A
 			end
+			local scale =  FU/2
+			combo.spritexscale = scale
+			combo.spriteyscale = scale
+			
+			combo.frame = $|FF_PAPERSPRITE
+			combo.angle = facingang + ANGLE_90
+			
+			P_SetOrigin(combo, combo.x,combo.y,combo.z)
+			--
 		end
 	end
 	
@@ -1334,25 +1358,24 @@ addHook("MobjThinker",function(th)
 		th.scalespeed = 0
 	end
 	
-	
 	th.lastmomz = $ or 0
 	if th.timealive == nil
 		th.timealive = 0
 	else
 		th.timealive = $+1
 	end
-	local momx,momy = th.momx-th.fmomx,th.momy-th.fmomy
+	local momx,momy = th.momx - th.fmomx, th.momy - th.fmomy
 	th.angle = TakisMomAngle(th)
 	th.rollangle = R_PointToAngle2(0, 0, R_PointToDist2(0,0,momx,momy), th.momz*P_MobjFlip(th))
-	--th.momz = $+(P_GetMobjGravity(th)*2*P_MobjFlip(th))
+	th.momz = $+(P_GetMobjGravity(th)*4/5)
 	th.spritexscale,th.spriteyscale = FU*3/2,FU*3/2
 	
 	if P_IsObjectOnGround(th)
 		if P_RandomChance(FU/2)
 		and (th.lastmomz*P_MobjFlip(th)) <= -5*th.scale
 		and (not th.bouncedup)
-			P_SetObjectMomZ(th,-
-				FixedDiv(
+			P_SetObjectMomZ(th,
+				-FixedDiv(
 					FixedDiv(th.lastmomz,th.scale),
 					2*FU+(P_RandomFixed()*(P_RandomChance(FU/2) and 1 or -1))
 				)
@@ -1395,16 +1418,72 @@ addHook("MobjThinker",function(wind)
 	
 	local halftics = states[wind.info.spawnstate].tics/2
 	if wind.tics <= halftics
-		wind.spritexscale = $+FixedDiv(FU,halftics*FU)
-		wind.spriteyscale = $-FixedDiv(FU,halftics*FU)
+		local factor = FixedDiv(FU,halftics*FU) --* (halftics - wind.tics)
+		/*
+		wind.spritexscale = FU + FixedMul(factor, (cos(wind.rollangle)))
+		wind.spriteyscale = FU  FixedMul(factor, (sin(wind.rollangle)))
+		*/
+		
+		wind.spritexscale = $ + factor
+		wind.spriteyscale = $ - factor
 		
 		wind.spritexscale = max($,1)
 		wind.spriteyscale = max($,1)
 		
-		wind.spritexoffset = $+FixedDiv(FU,halftics*FU)
-		wind.spriteyoffset = $+FixedDiv(10*FU,halftics*FU)
+		/*
+		local scale = ease.outsine(FRACUNIT*wind.tics/halftics, FRACUNIT)
+		wind.spritexscale = scale + FixedMul(FRACUNIT - scale, abs(sin(wind.rollangle)))
+		wind.spriteyscale = scale + FixedMul(FRACUNIT - scale, abs(cos(wind.rollangle)))
+		*/
 		
 	end
 end,MT_TAKIS_WINDLINE)
+
+--EASYYYYYYYYY
+mobjinfo[MT_ROLLOUTROCK].speed = 90*FU
+
+table.insert(TAKIS_MISC.boss_thinkers, function(mo)
+	if not mo.health
+	and mo.aTakisFUCKINGkilledME
+		if mo.isFUCKINGdeadtimer == nil
+			mo.isFUCKINGdeadtimer = 0
+		else
+			mo.isFUCKINGdeadtimer = $+1
+		end
+		
+		if mo.isFUCKINGdeadtimer < 5
+		and (mo.isFUCKINGdeadtimer % 3) == 0
+			TakisFancyExplode(mo.takisThatFUCKINGkilledMe,
+				mo.x, mo.y, mo.z,
+				P_RandomRange(60,64)*mo.scale,
+				16,
+				nil,
+				15,20
+			)
+			S_StartSound(mo,sfx_tkapow)
+		end
+		
+		if mo.isFUCKINGdeadtimer <= TR*3/2
+		and (mo.isFUCKINGdeadtimer % 3) == 0
+			local rad = mo.radius*2/mo.scale
+			local height = mo.height*2/mo.scale
+			local thok = P_SpawnMobjFromMobj(mo,
+				P_RandomRange(-rad,rad)*mo.scale,
+				P_RandomRange(-rad,rad)*mo.scale,
+				P_RandomRange(-height/2,height*3/2)*mo.scale,
+				MT_THOK
+			)
+			SpawnBam(thok,true)
+			P_RemoveMobj(thok)
+		end
+	end
+	
+	if TAKIS_BOSSCARDS.bossprefix[mo.type] == nil then return end
+	
+	if (mo.target and mo.target.valid)
+	and (mo.target.player and mo.target.player.valid)
+		mo.p_target = mo.target
+	end
+end)
 
 TAKIS_FILESLOADED = $+1

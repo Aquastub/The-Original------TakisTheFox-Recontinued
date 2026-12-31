@@ -16,7 +16,335 @@
 	-something here is resynching
 */
 
-local CMD_DEADZONE 		= 	14
+--these are redefined here for uhh
+--so all the kart stuff is in 1 place
+local function choosething(...)
+	local args = {...}
+	local choice = P_RandomRange(1,#args)
+	return args[choice]
+end
+local function spillrings(p,spillall)
+	if p.rings
+		S_StartSoundAtVolume(p.mo,sfx_s3kb9,255/2)
+		local spillamount = 32
+		if not (p.realmo.health)
+		or spillall
+			spillamount = p.rings
+		end
+		
+		if (p.rings >= spillamount)
+			P_PlayerRingBurst(p,spillamount)
+			p.rings = $ - spillamount
+		else
+			P_PlayerRingBurst(p,-1)
+			p.rings = 0
+		end
+	end
+	if (p.gotflag)
+		P_PlayerFlagBurst(p,false)
+	end
+	P_PlayerWeaponAmmoBurst(p)
+	P_PlayerWeaponPanelBurst(p)
+	P_PlayerEmeraldBurst(p)
+end
+
+--[[
+SafeFreeslot("SPR_STB1")
+SafeFreeslot("S_SOAP_SUPERTAUNT_FLYINGBOLT1")
+SafeFreeslot("S_SOAP_SUPERTAUNT_FLYINGBOLT2")
+SafeFreeslot("S_SOAP_SUPERTAUNT_FLYINGBOLT3")
+SafeFreeslot("S_SOAP_SUPERTAUNT_FLYINGBOLT4")
+SafeFreeslot("S_SOAP_SUPERTAUNT_FLYINGBOLT5")
+local stb_flags = FF_PAPERSPRITE|FF_ANIMATE|FF_FULLBRIGHT
+
+states[S_SOAP_SUPERTAUNT_FLYINGBOLT1] = {
+	sprite = SPR_STB1,
+	frame = stb_flags,
+	var1 = 4,
+	var2 = 2,
+	tics = 4*2
+}
+states[S_SOAP_SUPERTAUNT_FLYINGBOLT2] = {
+	sprite = SPR_STB1,
+	frame = E|stb_flags,
+	tics = 4*2,
+	var1 = 4,
+	var2 = 2
+}
+states[S_SOAP_SUPERTAUNT_FLYINGBOLT3] = {
+	sprite = SPR_STB1,
+	frame = (E + D)|stb_flags,
+	var1 = 4,
+	var2 = 2,
+	tics = 4*2
+}
+states[S_SOAP_SUPERTAUNT_FLYINGBOLT4] = {
+	sprite = SPR_STB1,
+	frame = (E + D*2)|stb_flags,
+	tics = 4*2,
+	var1 = 4,
+	var2 = 2
+}
+states[S_SOAP_SUPERTAUNT_FLYINGBOLT5] = {
+	sprite = SPR_STB1,
+	frame = (E + D*3)|FF_PAPERSPRITE|FF_ANIMATE|FF_FULLBRIGHT,
+	tics = 4*2,
+	var1 = 4,
+	var2 = 2
+}
+SafeFreeslot("MT_SOAP_SUPERTAUNT_FLYINGBOLT")
+mobjinfo[MT_SOAP_SUPERTAUNT_FLYINGBOLT] = {
+	doomednum = -1,
+	spawnstate = S_SOAP_SUPERTAUNT_FLYINGBOLT1,
+	flags = MF_NOCLIP|MF_NOCLIPHEIGHT|MF_NOGRAVITY,
+	takis_ztype = false,
+}
+
+SafeFreeslot("SPR_TAKIS_NWF_WIND_SLIDE")
+SafeFreeslot("SPR_TAKIS_NWF_WIND")
+SafeFreeslot("S_TAKIS_NWF_WIND")
+states[S_TAKIS_NWF_WIND] = {
+    sprite = SPR_TAKIS_NWF_WIND_SLIDE,
+    frame = A|FF_ANIMATE|FF_SEMIBRIGHT,
+	var1 = F,
+	var2 = 2,
+	tics = F*2,
+	action = function(mo)
+		if mo.bigwind
+			mo.sprite = SPR_TAKIS_NWF_WIND
+		end
+		
+		if not (mo.tracer and mo.tracer.valid and mo.tracer.health)
+			P_RemoveMobj(mo)
+		end
+	end,
+	nextstate = S_TAKIS_NWF_WIND
+}
+
+SafeFreeslot("SPR_CDST")
+SafeFreeslot("S_TAKIS_CLUTCHDUST")
+states[S_TAKIS_CLUTCHDUST] = {
+	sprite = SPR_CDST,
+	frame = A|FF_PAPERSPRITE|FF_ANIMATE,
+	var1 = 6,
+	var2 = 2,
+	tics = 6*2,
+}
+
+SafeFreeslot("MT_TAKIS_CLUTCHDUST")
+mobjinfo[MT_TAKIS_CLUTCHDUST] = {
+	doomednum = -1,
+	spawnstate = S_TAKIS_CLUTCHDUST,
+	flags = MF_NOCLIP|MF_NOCLIPHEIGHT|MF_NOCLIPTHING|MF_NOGRAVITY,
+	height = 5*FRACUNIT,
+	radius = 5*FRACUNIT,
+}
+
+SafeFreeslot("sfx_kartst")
+sfxinfo[sfx_kartst].caption = "Startup"
+sfxinfo[sfx_kartst].flags = SF_NOMULTIPLESOUND
+SafeFreeslot("sfx_kartlf")
+sfxinfo[sfx_kartlf].caption = "Fuel low!"
+SafeFreeslot("sfx_kartdr")
+sfxinfo[sfx_kartdr].caption = "/"
+for i = 0,(9 - 1)
+	local text = i
+	/*
+	if i < 10
+		text = "0"..i
+	end
+	*/
+	SafeFreeslot("sfx_karte"..text)
+	sfxinfo[sfx_karte0+i].caption = "/"
+end
+SafeFreeslot("sfx_kartsc")
+sfxinfo[sfx_kartsc].caption = "/"
+]]--
+
+rawset(_G,"SPINOUT_SPIN",		(1<<0))
+rawset(_G,"SPINOUT_TUMBLE",		(1<<1))
+rawset(_G,"SPINOUT_BIGTUMBLE",	(1<<2))
+rawset(_G,"SPINOUT_STUMBLE",	(1<<3))
+local function choosething(...)
+	local args = {...}
+	local choice = P_RandomRange(1,#args)
+	return args[choice]
+end
+rawset(_G,"TakisKart_SpawnSpark",function(car,angle,color,realspark,nobackthrust)
+	local momx,momy = car.momx*3/2, car.momy*3/2
+	if nobackthrust == true
+		momx,momy = 0,0
+	end
+	local type = MT_TAKIS_SPARK
+	local inwater = car.eflags & (MFE_UNDERWATER|MFE_TOUCHLAVA) == MFE_UNDERWATER
+	if inwater
+		type = choosething(MT_SMALLBUBBLE,MT_MEDIUMBUBBLE)
+	end
+	local spark = P_SpawnMobjFromMobj(car,
+		P_ReturnThrustX(nil,angle,-FixedDiv(car.radius,car.scale)),
+		P_ReturnThrustY(nil,angle,-FixedDiv(car.radius,car.scale)),
+		(P_RandomRange(-1,2)*FU)+(P_RandomFixed()/2*((P_RandomChance(FU/2)) and 1 or -1)),
+		type
+	)
+	local lifetime = P_RandomRange(states[spark.info.spawnstate].var1,states[spark.info.spawnstate].var2)
+	spark.angle = angle
+	spark.blendmode = AST_ADD
+	spark.tics = lifetime
+	spark.scale = car.scale
+	L_ZLaunch(spark,(P_RandomRange(6,10)*FU)+(P_RandomFixed()/2*((P_RandomChance(FU/2)) and 1 or -1)))
+	if nobackthrust ~= 1
+		P_Thrust(spark,
+			spark.angle,
+			P_RandomRange(-4,-6)*2*car.scale--+(FixedHypot(car.momx,car.momy)/2)
+		)
+	end
+	spark.momx,spark.momy = $1+momx,$2+momy
+	spark.fmomx,spark.fmomy = momx,momy
+	
+	spark.destscale = 0
+	spark.color = color
+	if realspark
+	and (spark.type ~= MT_TAKIS_SPARK)
+		spark.isrealspark = true
+		--spark.blendmode = 0
+	end
+	return spark
+end)
+
+rawset(_G,"TakisKart_DriftSparkValue",function(stats)
+	if stats == nil
+		stats = {9,4}
+	end
+	local kartspeed = stats[1]
+	return (26*4 + kartspeed*2 + (9-stats[2]))*8
+end)
+
+rawset(_G,"TakisKart_DriftLevel",function(stats,driftspark)
+	if type(stats) ~= "table"
+		driftspark = stats
+		stats = {9,4}
+	end
+	local level = 0
+	if driftspark >= TakisKart_DriftSparkValue(stats)*4
+		level = 5
+	elseif driftspark >= TakisKart_DriftSparkValue(stats)*3
+		level = 4
+	elseif driftspark >= TakisKart_DriftSparkValue(stats)*2
+		level = 3
+	elseif driftspark >= TakisKart_DriftSparkValue(stats)
+		level = 2
+	elseif driftspark < TakisKart_DriftSparkValue(stats)
+		level = 1
+	end
+	return level
+end)
+
+local driftclr = {
+	[5] = "spec",
+	[4] = SKINCOLOR_GALAXY,
+	[3] = SKINCOLOR_SALMON,
+	[2] = SKINCOLOR_SAPPHIRE,
+	[1] = SKINCOLOR_SILVER,
+	[0] = SKINCOLOR_SILVER
+}
+
+rawset(_G,"TakisKart_DriftColor",function(driftlevel,timer)
+	local clr = driftclr[driftlevel] or SKINCOLOR_SILVER
+	if clr == "spec"
+		if timer == nil then timer = leveltime end
+		clr = SKINCOLOR_LAVENDER + (timer % (SKINCOLOR_SUPERSILVER1-SKINCOLOR_LAVENDER))
+	end
+	return clr
+end)
+
+rawset(_G,"TakisKart_DoSpinout",function(p,inf,forcespin)
+	local me = p.mo
+	if not p.inkart then return end
+	if not (me.tracer and me.tracer.valid) then return end
+	local car = me.tracer
+
+	p.powers[pw_flashing] = flashingtics
+	car.inpain = true
+	car.painangle = car.angle
+	car.driftspark = 0
+	S_StartSound(me,sfx_s3k9b)
+	
+	local spintype = SPINOUT_SPIN
+	
+	local basemaxspeed = TakisKart_KarterData[me.skin].basenormalspeed*FU
+	local myspeed = FixedHypot(GetCarSpeed(car),FixedDiv(me.momz,me.scale))
+	local speedmul = max(FixedDiv(myspeed,basemaxspeed),FU)
+	
+	local theirspeed = 0
+	if (inf and inf.valid)
+		theirspeed = FixedDiv(FixedHypot(FixedHypot(inf.momx,inf.momy),inf.momz),inf.scale)
+	end
+	local sor = inf or me
+	local dontspill = false
+	
+	if speedmul > FU
+		if speedmul >= FU*2
+			spintype = SPINOUT_BIGTUMBLE
+		else
+			spintype = SPINOUT_TUMBLE
+		end
+	end
+	
+	if forcespin ~= nil
+		spintype = forcespin
+	end
+	
+	if spintype ~= SPINOUT_SPIN
+		SpawnBam(me,true)
+		if spintype == SPINOUT_BIGTUMBLE
+			P_SetObjectMomZ(car,50*sor.scale)
+			P_Thrust(car,TakisMomAngle(sor),25*sor.scale + theirspeed)
+		elseif spintype == SPINOUT_TUMBLE
+			P_SetObjectMomZ(car,20*sor.scale)
+			if (inf and inf.valid)
+				P_Thrust(car,TakisMomAngle(sor),theirspeed)
+			end
+		elseif spintype & SPINOUT_STUMBLE
+			P_Thrust(car,TakisMomAngle(car),myspeed + theirspeed)
+			if (inf and inf.valid)
+				P_Thrust(car,TakisMomAngle(sor),theirspeed)
+			end
+			P_SetObjectMomZ(car,25*sor.scale)
+			dontspill = true
+		end
+		if not dontspill
+			car.fuel = $-(5*FU)
+			car.damagetic = TR
+		end
+		if spintype & (SPINOUT_BIGTUMBLE|SPINOUT_TUMBLE)
+			car.tumblebounces = P_RandomRange(2,3)
+		end
+	else
+		P_Thrust(car,TakisMomAngle(car),myspeed)
+		if (inf and inf.valid)
+			P_Thrust(car,TakisMomAngle(sor),theirspeed)
+		end
+		
+		if R_PointToDist2(0,0, car.momx,car.momy) > FixedMul(car.basemaxspeed, car.scale)
+			P_InstaThrust(car, TakisMomAngle(sor), FixedMul(car.basemaxspeed, car.scale))
+		end
+		
+		car.spinouttime = (TR*3/2) + 2
+		
+	end
+	car.spinouttype = spintype
+	
+	if not dontspill
+		P_PlayRinglossSound(me,p)
+		spillrings(p)
+		if TakisKart_KarterData[me.skin].painsounds ~= nil
+		and #TakisKart_KarterData[me.skin].painsounds
+			S_StartSound(me,choosething(unpack(TakisKart_KarterData[me.skin].painsounds)))
+		end
+	end
+end)
+
+local CMD_DEADZONE 		= 	8
 --local STATS 			=	{9,4} --speed,weight
 --local basenormalspeed 	= 	43
 local spaceaccel 		=	false
@@ -29,157 +357,8 @@ local MAPSCALE			=	FU
 local lastexplodes		=	false
 local allowwallstick	=	false
 local ORIG_FRICTION		=	(232 << (FRACBITS-8)) --this should really be exposed...
-
-rawset(_G,"TakisKart_Framesets",{
-	norm = {
-		neutral = A,
-		turnL = D,
-		turnR = G,
-		pain = J,
-		driftL = K,
-		driftR = M,
-		
-		glanceL = O,
-		glanceR = R,
-		lookL = U,
-		lookR = X,
-		
-		vibrateoffset = 1,
-		tireshineoffset = 2,
-	},
-	legacy = {
-		neutral = A,
-		turnL = C,
-		turnR = E,
-		pain = Q,
-		driftL = M,
-		driftR = O,
-		
-		glanceL = A,
-		glanceR = A,
-		lookL = A,
-		lookR = A,
-		
-		vibrateoffset = 1,
-		tireshineoffset = 9,
-		
-		turnLts = 8,
-		turnRts = 7,
-		
-	}
-})
-
-local frames = TakisKart_Framesets
-local maxlaps = CV_FindVar("numlaps").value
-
-local function dprint(...)
-	if not (TAKIS_DEBUGFLAG & DEBUG_KART)
-		return
-	end
-	
-	print(...)
-	
-end
-
-local function setmapvars(nextmap)
-	if not circuitmap
-		extrastuff = mapheaderinfo[nextmap].forcekartextra ~= nil
-	else
-		extrastuff = mapheaderinfo[nextmap].forcekartextra ~= nil
-	end
-	
-	local mobjscale = mapheaderinfo[nextmap].mobjscale
-	if mobjscale ~= nil
-		MAPSCALE = L_DecimalFixed(mobjscale)
-	else
-		MAPSCALE = FU
-	end
-end
-
-addHook("MapChange",setmapvars)
-
-addHook("ThinkFrame",do
-	setmapvars(gamemap)
-	
-	for p in players.iterate
-		if not p.inkart then return end
-		if not (p.realmo.tracer and p.realmo.tracer.valid) then return end
-		
-		if p.realmo.tracer.slidetime == nil then p.realmo.tracer.slidetime = 0 end
-		
-		if p.pflags & PF_SLIDING
-		or (p.realmo.pizza_out)
-			p.realmo.sprite2 = SPR2_KART
-			p.realmo.frame = (TakisKart_KarterData[p.realmo.skin].legacyframe) and frames.legacy.pain or frames.norm.pain
-			p.realmo.tracer.slidetime = $+1
-			p.realmo.tracer.stasis = true
-			p.drawangle = p.realmo.angle+(ANG15*(p.realmo.tracer.slidetime or 0))
-			return
-		end
-	end
-	
-	if TAKIS_TUTORIALSTAGE
-	and gamegear ~= 3
-		gamegear = 3
-	end
-	
-end)
-
-addHook("MobjSpawn",function(mo)
-	if MAPSCALE ~= FU
-		--P_SetScale(mo,FixedMul(mo.scale,MAPSCALE))
-		mo.scale = FixedMul($,MAPSCALE)
-		mo.destscale = mo.scale
-	end
-end)
-
---kart animation guide ctrl+f: SIGMA MODE FUNCTION
-if not TakisKart_Karters
-	rawset(_G,"TakisKart_Karters",{})
-end
-if not TakisKart_KarterData
-	rawset(_G,"TakisKart_KarterData",{})
-end
-
-
-TakisKart_Karters[TAKIS_SKIN] = true
-TakisKart_KarterData[TAKIS_SKIN] = {
-	basenormalspeed = 43,
-	
-	--speed,weight
-	stats = {9,4},
-	
-	nolookback = true,
-	takiskart = true,
-	horns = {sfx_antwi1,sfx_antwi2,sfx_antwi3},
-	legacyframes = true,
-}
-
-TakisKart_Karters["sonic"] = true
-TakisKart_KarterData["sonic"] = {
-	basenormalspeed = 43,
-	
-	--speed,weight
-	stats = {8,2},
-	
-	radius = 24*FU,
-	
-	nolookback = false,
-}
-TakisKart_Karters["nick"] = true
-TakisKart_KarterData["nick"] = {
-	basenormalspeed = 43,
-	
-	--speed,weight
-	stats = {3,8},
-	height = 48*FU,
-	
-	nolookback = true,
-	legacyframes = true,
-}
-
-rawset(_G,"TakisKart_ExtraSounds",false)
-rawset(_G,"TakisKart_ExtraStuff",false)
+local KART_FRICTION		=	(0xF5 << (FRACBITS-8))
+local RR_COMPAT			=	true
 
 SafeFreeslot("MT_TAKIS_KART_HELPER")
 SafeFreeslot("S_TAKIS_KART_HELPER")
@@ -363,63 +542,158 @@ mobjinfo[MT_TAKIS_KART_LEFTOVER] = {
 	radius = 16*FRACUNIT,
 }
 
-local function getslopeinfluence(mobj,player,options)
-	if (mobj.flags & (MF_NOCLIPHEIGHT|MF_NOGRAVITY)) then return end
-	
-	if options == nil then options = {} end
-	
-	local thrust
-	local slope = mobj.standingslope
-	local p = (player and player.valid) and player or mobj.player
-	
-	if not (slope and slope.valid) then return end
-	if (slope.flags & SL_NOPHYSICS) then return end
-	
-	if (p and p.valid)
-	or (options.allowstand)
-		if abs(slope.zdelta) < FU/4
-			if not(p and p.valid)
-			or not (p.pflags & PF_SPINNING)
-				return
-			end
-		end
+rawset(_G,"TakisKart_Framesets",{
+	norm = {
+		neutral = A,
+		turnL = D,
+		turnR = G,
+		pain = J,
+		driftL = K,
+		driftR = M,
 		
-		if abs(slope.zdelta) < FU/2
-			if not (p and p.valid)
-				if not (mobj.momx or mobj.momy)
-					return
-				end
-			else
-				if not (p.rmomz or p.rmomy)
-					return
-				end
-			end
-		end
+		glanceL = O,
+		glanceR = R,
+		lookL = U,
+		lookR = X,
+		
+		vibrateoffset = 1,
+		tireshineoffset = 2,
+	},
+	legacy = {
+		neutral = A,
+		turnL = C,
+		turnR = E,
+		pain = Q,
+		driftL = M,
+		driftR = O,
+		
+		glanceL = A,
+		glanceR = A,
+		lookL = A,
+		lookR = A,
+		
+		vibrateoffset = 1,
+		tireshineoffset = 9,
+		
+		turnLts = 8,
+		turnRts = 7,
+		
+	}
+})
+
+local frames = TakisKart_Framesets
+local maxlaps = CV_FindVar("numlaps").value
+
+local function dprint(...)
+	if not (TAKIS_DEBUGFLAG & DEBUG_KART)
+		return
 	end
-	thrust = sin(slope.zangle)*3/2 * (-P_MobjFlip(mobj))
 	
-	if (p and p.pflags & PF_SPINNING)
-	or (options.allowmult)
-		local mul = 0
-		if (mobj.momx or mobj.momy)
-			local angle = TakisMomAngle(mobj) - slope.xydirection
-			
-			if P_MobjFlip(mobj) * slope.zdelta < 0
-				angle = $^^ANGLE_180
-			end
-			mul = cos(angle)
-		end
-		thrust = FixedMul($, FU*2/3 + mul/8)
-	end
+	print(...)
 	
-	if (mobj.momx or mobj.momy)
-		thrust = FixedMul($, FU + R_PointToDist2(0,0,mobj.momx,mobj.momy)/16)
-	end
-	thrust = FixedMul($, abs(P_GetMobjGravity(mobj)))
-	
-	thrust = FixedMul($, FixedDiv(mobj.friction,ORIG_FRICTION))
-	return slope.xydirection,thrust
 end
+
+local function setmapvars(nextmap)
+	if mapheaderinfo[nextmap] == nil then return end
+	
+	if not circuitmap
+		extrastuff = mapheaderinfo[nextmap].forcekartextra ~= nil
+	else
+		extrastuff = mapheaderinfo[nextmap].forcekartextra ~= nil
+	end
+	
+	local mobjscale = mapheaderinfo[nextmap].mobjscale
+	if mobjscale ~= nil
+		MAPSCALE = tofixed(mobjscale)
+	else
+		MAPSCALE = FU
+	end
+end
+
+addHook("MapChange",setmapvars)
+
+addHook("ThinkFrame",do
+	setmapvars(gamemap)
+	
+	for p in players.iterate
+		if not p.inkart then return end
+		if not (p.realmo.tracer and p.realmo.tracer.valid) then return end
+		
+		if p.realmo.tracer.slidetime == nil then p.realmo.tracer.slidetime = 0 end
+		
+		if p.pflags & PF_SLIDING
+		or (p.realmo.pizza_out)
+			p.realmo.sprite2 = SPR2_KART
+			p.realmo.frame = (TakisKart_KarterData[p.realmo.skin].legacyframe) and frames.legacy.pain or frames.norm.pain
+			p.realmo.tracer.slidetime = $+1
+			p.realmo.tracer.stasis = true
+			p.drawangle = p.realmo.angle+(ANG15*(p.realmo.tracer.slidetime or 0))
+			return
+		end
+	end
+	
+	if TAKIS_TUTORIALSTAGE
+	and gamegear ~= 3
+		gamegear = 3
+	end
+	
+end)
+
+addHook("MobjSpawn",function(mo)
+	if MAPSCALE ~= FU
+		--P_SetScale(mo,FixedMul(mo.scale,MAPSCALE))
+		mo.scale = FixedMul($,MAPSCALE)
+		mo.destscale = mo.scale
+	end
+end)
+
+--kart animation guide ctrl+f: SIGMA MODE FUNCTION
+if not TakisKart_Karters
+	rawset(_G,"TakisKart_Karters",{})
+end
+if not TakisKart_KarterData
+	rawset(_G,"TakisKart_KarterData",{})
+end
+
+
+TakisKart_Karters[TAKIS_SKIN] = true
+TakisKart_KarterData[TAKIS_SKIN] = {
+	basenormalspeed = 43,
+	
+	--speed,weight
+	stats = {9,4},
+	
+	nolookback = true,
+	takiskart = true,
+	horns = {sfx_antwi1,sfx_antwi2,sfx_antwi3},
+	legacyframes = true,
+}
+
+TakisKart_Karters["sonic"] = true
+TakisKart_KarterData["sonic"] = {
+	basenormalspeed = 43,
+	
+	--speed,weight
+	stats = {8,2},
+	
+	radius = 24*FU,
+	
+	nolookback = false,
+}
+TakisKart_Karters["nick"] = true
+TakisKart_KarterData["nick"] = {
+	basenormalspeed = 43,
+	
+	--speed,weight
+	stats = {3,8},
+	height = 48*FU,
+	
+	nolookback = true,
+	legacyframes = true,
+}
+
+rawset(_G,"TakisKart_ExtraSounds",false)
+rawset(_G,"TakisKart_ExtraStuff",false)
 
 local CS_VERT = (1<<0)
 local CS_ACCEL = (1<<1)
@@ -471,6 +745,9 @@ rawset(_G,"CarGenericEject",function(p)
 	p.powers[pw_ignorelatch] = 0
 	p.pflags = $ &~(PF_JUMPED|PF_DRILLING)
 	p.takistable.HUD.lives.tweentic = 5*TR
+	p.takistable.tiltdo = false
+	p.takistable.tiltvalue = 0
+	p.takistable.tiltroll = 0
 	
 	p.charability,p.charability2 = skins[p.skin].ability,skins[p.skin].ability2
 	p.charflags = skins[p.skin].flags
@@ -491,6 +768,91 @@ rawset(_G,"CarGenericEject",function(p)
 	me.laststandingslope = nil
 	me.lastfloorz = nil
 	me.lastgrounded = nil
+	
+	me.kart_nopizzaface = nil
+	if (p.followmobj and p.followmobj.valid)
+		p.followmobj.flags2 = $ &~MF2_DONTDRAW
+	end
+end)
+
+local function createkartgib(me, frame, color, scale, degree, thrust, randomness)
+	local gib = P_SpawnMobjFromMobj(me, 0,0, FixedDiv(me.height, me.scale), MT_TAKIS_GIB)
+	
+	gib.sprite = SPR_TKRT
+	gib.color = color
+	gib.frame = ($ &~FF_FRAMEMASK)|frame|FF_SEMIBRIGHT
+	gib.angle = me.angle + FixedAngle(degree*FU)
+	
+	P_InstaThrust(gib, gib.angle, thrust*me.scale)
+	P_SetObjectMomZ(gib, P_RandomRange(randomness[1], randomness[2])*FU * 3/2)
+	
+	P_SetScale(gib,FixedMul(scale, me.scale))
+	
+	do
+		gib.flags2 = $ &~MF2_TWOD
+		gib.iwillbouncetwice = P_RandomChance(FU/2)
+		gib.flags2 = $|(me.flags2 & MF2_OBJECTFLIP)
+		
+		local angrng = P_RandomRange(0,1)
+		gib.angle = FixedAngle(P_RandomRange(0,359)*FU+P_RandomFixed())
+		gib.rollangle = FixedAngle(P_RandomRange(0,359)*FU+P_RandomFixed())
+		
+		gib.angleadd = FixedAngle(P_RandomRange(1,15)*FU+P_RandomFixed())*(angrng or -1)
+		gib.angleroll = FixedAngle(P_RandomRange(1,15)*FU+P_RandomFixed())*(angrng or -1)
+		gib.fuse = 10*TR
+	end
+	
+	return gib
+end
+
+local function create_radial(me, frame, color, scale, offset, spokes)
+	local ang = 360/spokes
+	
+	for i = 0, spokes
+		createkartgib(me,frame,color,scale,
+			(offset + (ang*i)) % 360,
+			2, {8,16}
+		)
+	end
+end
+
+rawset(_G, "ExplodeKart", function(p,me, allowki)
+	if TakisMT_Exists("MT_TAKIS_BROLYKI") ~= nil
+	and allowki
+		local ki = P_SpawnMobjFromMobj(me,0,0,0,MT_TAKIS_BROLYKI)
+		ki.tracer = me
+		ki.color = me.color
+		ki.tics = $/2
+		ki.threshold = ki.tics
+		ki.scalemul = FU/2
+	end
+	
+	local leftover = P_SpawnMobjFromMobj(me,0,0,FixedDiv(me.height, me.scale),MT_TAKIS_KART_LEFTOVER)
+	P_SetObjectMomZ(leftover,35*FU)
+	leftover.angle = me.angle
+	leftover.color = (p and p.valid) and p.skincolor or me.color
+	leftover.destscale = me.scale*3/2
+	P_SetScale(leftover,leftover.destscale)
+	
+	--gibs
+	do
+		local kSmall = 3*FU/2
+		local kMedium = 7*FU/4
+		local kLarge = 2*FU
+		
+		createkartgib(me, D, me.color, kLarge, 0, 2, {8,16})
+		createkartgib(me, K, me.color, kLarge, 180 + 45, 2, {8,16})
+		
+		createkartgib(me, G, me.color, kLarge, 90, 2, {8,16})
+		createkartgib(me, G, me.color, kLarge, -90, 2, {8,16}).mirrored = true
+		
+		create_radial(me, F, me.color, kLarge, 90, 2)
+		create_radial(me, E, me.color, kMedium, 45, 4)
+		create_radial(me, J, me.color, kMedium, 45, 4)
+		create_radial(me, H, me.color, kSmall, 360/12, 6)
+		create_radial(me, I, me.color, kSmall, 360/16, 8)
+		
+	end
 end)
 
 rawset(_G,"TakisKart_GetGearMul",function()
@@ -646,8 +1008,62 @@ local function spawntiredust(p,me,car,spawnfire)
 	
 	return particles
 end
+local function spawndriftdust(p,me,car)
+	if (leveltime % 2) then return end
+	--if (p.speed < 5*me.scale) then return end
+	
+	local spawnrange = FixedDiv(me.radius,me.scale) >> FRACBITS
+	
+	local angle = car.angle
+	if (car.reversing) then angle = $ + ANGLE_180 end
+	local angdiff = abs(angle - R_PointToAngle2(0,0,p.rmomx,p.rmomy))
+	--over 180?
+	if angdiff < 0 then angdiff = InvAngle($); end
+	
+	if AngleFixed(angdiff) > 34*FU
+		local spawnx = P_RandomRange(-spawnrange,spawnrange) << FRACBITS
+		local spawny = P_RandomRange(-spawnrange,spawnrange) << FRACBITS
+		local speedrange = 2
+		local dust = P_SpawnMobjFromMobj(me,spawnx,spawny,0,MT_SPINDUST)
+		dust.momx = FixedMul(me.momx + (P_RandomRange(-speedrange,speedrange)*me.scale), FU*3/4)
+		dust.momy = FixedMul(me.momy + (P_RandomRange(-speedrange,speedrange)*me.scale), FU*3/4)
+		dust.momz = P_MobjFlip(me) * P_RandomRange(1,4)*me.scale
+		P_SetScale(dust, me.scale/2)
+		dust.destscale = me.scale*3
+		dust.scalespeed = me.scale/12
+		
+		if P_RandomChance(FU/2)
+			dust.fuse = TR * 3/4
+			dust.state = mobjinfo[MT_BOXSPARKLE].spawnstate
+			dust.spritexscale = 2*FU
+			dust.spriteyscale = dust.spritexscale
+			
+			local driftval = TakisKart_DriftSparkValue(car.data.stats)
+			local warntime = driftval/2
+			local dc = car.driftspark
+			local c = SKINCOLOR_NONE
+			
+			if dc >= 0
+				dc = $ + warntime
+			end
+			c = TakisKart_DriftColor(TakisKart_DriftLevel(car.data.stats,dc))
+			
+			if c ~= SKINCOLOR_NONE
+				dust.color = c
+				dust.colorized = true
+			end
+		else
+			dust.spritexscale = FU*8/10 + P_RandomFixed()
+			dust.spriteyscale = dust.spritexscale
+		end
+	end	
+end
 
 local function dospindash(p,me,car,docharge)
+	
+	if (car.ebrake_effect and car.ebrake_effect.valid)
+		car.ebrake_effect.tracer = nil
+	end
 	
 	local maxcharge = ((car.stats[1] + 8) * TR) / 6
 	local takis = p.takistable
@@ -660,7 +1076,9 @@ local function dospindash(p,me,car,docharge)
 		S_StartSound(car,sfx_s23c)
 		S_StopSoundByID(car,sfx_s3kab)
 		S_StopSoundByID(car,sfx_s3kd9s)
-		car.tiregrease = max($,2*TR)
+		if not car.tiregrease
+			car.tiregrease = max($,2*TR)
+		end
 		
 		if car.spindashcharge > 20
 			local thrust = (car.spindashcharge*me.scale)/3
@@ -970,13 +1388,17 @@ local function animhandle(p,car,data,setspeed)
 	
 	local frame = frameset.neutral
 	local spinningwheels = true
+	local xoffset = 0
 	local yoffset = 0
 	
 	local slowspeed = (car.maxspeed*3/4) + car.maxspeed/4
 	if car.ebrake
 	or (car.braking and car.grounded)
 		speed = 15*FU
+	elseif car.offroad
+		slowspeed = FU
 	end
+	
 	
 	car.animstate = 0
 	
@@ -1055,9 +1477,52 @@ local function animhandle(p,car,data,setspeed)
 				frame = taunt and frameset.lookR or frameset.glanceR
 			end
 		end
+	--still spawn the mirror shine
+	else
+		if takis.c3
+			local destglance,taunt = lookatpeople(p,car,data)
+			if (destglance == nil) then destglance = -1 end
+			
+			local ang = car.angle - (ANGLE_45*destglance)
+			
+			if not (car.mirrorshine and car.mirrorshine.valid)
+				local spark = P_SpawnMobjFromMobj(car,
+					P_ReturnThrustX(nil,ang,-me.radius*11/10),
+					P_ReturnThrustY(nil,ang,-me.radius*11/10),
+					0, --me.height/4,
+					MT_SUPERSPARK
+				)
+				if (P_MobjFlip(car) == -1)
+					spark.z = $-spark.height
+				end
+				P_SetOrigin(spark,spark.x,spark.y,spark.z)
+				
+				spark.dontdrawforviewmobj = car.viewaway
+				spark.spritexscale,spark.spriteyscale = 2*FU,2*FU
+				spark.blendmode = AST_ADD
+				car.mirrorshine = spark
+			else
+				local spark = car.mirrorshine
+				P_MoveOrigin(spark,
+					me.x + P_ReturnThrustX(nil,ang,-me.radius*11/10),
+					me.y + P_ReturnThrustY(nil,ang,-me.radius*11/10),
+					me.z --+ me.height/4
+				)
+				if (P_MobjFlip(car) == -1)
+					spark.z = $-spark.height
+				end
+				spark.blendmode = AST_ADD
+				spark.dontdrawforviewmobj = car.viewaway
+			end
+		else
+			if (car.mirrorshine and car.mirrorshine.valid)
+				P_RemoveMobj(car.mirrorshine)
+				car.mirrorshine = nil
+			end
+		end
+	
 	end
 	
-	me.spritexoffset = 0
 	if car.drift
 		local frametic = car.drifttime % 2 == 1
 		local turndir = -(car.sidemove > 0 and 1 or car.sidemove < 0 and -1 or 0)
@@ -1073,20 +1538,20 @@ local function animhandle(p,car,data,setspeed)
 		
 		--and TakisKart_KarterData[me.skin].legacyframes ~= true
 		if (turndir == driftdir)
-		and grounded
+		and (grounded and car.drifthopoff == 0)
 			local modu = (car.drifttime % 4)+1
 			
 			if modu == 1
-				me.spritexoffset = $+(2*FU)
+				xoffset = $+(4*FU)
 			elseif modu == 3
-				me.spritexoffset = $-(2*FU)
+				xoffset = $-(4*FU)
 			end
 		end
 		
 		if grounded
 		and not frametic
 			if (turndir ~= 0 and turndir ~= driftdir)
-				yoffset = $+(FU*2)
+				yoffset = $+(FU*4)
 			end
 		end
 		
@@ -1111,6 +1576,7 @@ local function animhandle(p,car,data,setspeed)
 		local lookL = frameset.lookL
 		local lookR = frameset.lookR
 		if (TakisKart_KarterData[me.skin].legacyframes == true)
+		or (data.nolookback == true)
 			lookL = frameset.driftR
 			lookR = frameset.driftL
 			spinningwheels = false
@@ -1128,12 +1594,12 @@ local function animhandle(p,car,data,setspeed)
 		local shake = FixedMul(((car.spindashcharge*FU)/maxcharge),FU)
 		shake = $ * (leveltime & 1 and 1 or -1)
 		
-		me.spritexoffset = shake
+		xoffset = $ + shake
 	end
 	
 	if car.braking
 	and car.grounded
-		yoffset = $ + (leveltime & 1 and 2*FU or 0)
+		yoffset = (leveltime & 1 and 2*FU or 0)
 	end
 	
 	if P_PlayerInPain(p)
@@ -1201,8 +1667,24 @@ local function animhandle(p,car,data,setspeed)
 	
 	if GetCarSpeed(car)/FU ~= 0
 	and car.offroad
-		yoffset = $+((rumble) and FU or 0)
+		if rumble
+			yoffset = $ + FU*3/2
+		end
 	end
+	
+	if not car.grounded then car.drifthopmomz = 0; car.drifthopoff = 0 end
+	if car.drifthopoff ~= 0
+		car.drifthopoff = $ + car.drifthopmomz
+		car.drifthopmomz = $ - FU
+		if car.drifthopoff < 0
+			car.drifthopoff = 0
+			car.drifthopmomz = 0
+			
+			p.jp = 3
+			p.jt = -5
+		end
+	end
+	yoffset = $ + car.drifthopoff
 	
 	if car.waterrunning
 		if takis.accspeed - p.runspeed < slowspeed
@@ -1213,7 +1695,8 @@ local function animhandle(p,car,data,setspeed)
 		end
 	end
 	
-	me.spriteyoffset = yoffset
+	me.spriteyoffset = FixedDiv(yoffset, skins[p.skin].highresscale)
+	me.spritexoffset = FixedDiv(xoffset, skins[p.skin].highresscale)
 	
 	if p.powers[pw_super]
 	and not (p.charflags & SF_NOSUPERSPRITES)
@@ -1301,45 +1784,46 @@ local function soundhandle(p,car,data)
 	-- * When on your own, you will hear your own engine sound extremely clearly.
 	-- * When you were alone but someone is gaining on you, yours will go quiet, and you can hear theirs more clearly.
 	-- * When around tons of people, engine sounds will try to rebalance to not be as obnoxious.
-	
-	for player in players.iterate
-		local thisvol = 0
-		local dist = 0
-		
-		if not (player.mo and player.mo.valid)
-			continue
+	if not TAKIS_NET.noeffects
+		for player in players.iterate
+			local thisvol = 0
+			local dist = 0
+			
+			if not (player.mo and player.mo.valid)
+				continue
+			end
+			
+			if (player.spectator)
+				continue
+			end
+			
+			if (p == player)
+			and (player == displayplayer)
+				continue
+			end
+			
+			if not player.inkart
+				continue
+			end
+			
+			dist = FixedHypot(
+						FixedHypot(
+							p.mo.x - player.mo.x,
+							p.mo.y - player.mo.y
+						),
+						p.mo.z - player.mo.z
+					)/2
+			
+			if dist > fardist
+				continue
+			elseif dist < closedist
+				thisvol = 255
+			else
+				thisvol = (15*((closedist-dist)/FU))/((fardist-closedist) >> (FRACBITS+4))
+			end
+			
+			voldamp = $+(thisvol*dampenval)
 		end
-		
-		if (player.spectator)
-			continue
-		end
-		
-		if (p == player)
-		and (player == displayplayer)
-			continue
-		end
-		
-		if not player.inkart
-			continue
-		end
-		
-		dist = FixedHypot(
-					FixedHypot(
-						p.mo.x - player.mo.x,
-						p.mo.y - player.mo.y
-					),
-					p.mo.z - player.mo.z
-				)/2
-		
-		if dist > fardist
-			continue
-		elseif dist < closedist
-			thisvol = 255
-		else
-			thisvol = (15*((closedist-dist)/FU))/((fardist-closedist) >> (FRACBITS+4))
-		end
-		
-		voldamp = $+(thisvol*dampenval)
 	end
 	
 	if voldamp > FU
@@ -1409,12 +1893,14 @@ local function spinouthandle(p,car)
 				car.momz = $+(P_GetMobjGravity(car)*3/5)
 				if spintype & SPINOUT_BIGTUMBLE
 					car.momz = $+(P_GetMobjGravity(car)*5/4)
-					takis.tiltdo = false
-					takis.tiltvalue = 0
-					takis.tiltroll = 0
-					
 					me.rollangle = $+(speed*60)
+				else
+					me.rollangle = $+ANG20
 				end
+				takis.tiltdo = false
+				takis.tiltvalue = 0
+				takis.tiltroll = 0
+				
 				if car.momz*takis.gravflip < -40*me.scale
 					spintype = $|SPINOUT_BIGTUMBLE
 					car.spinouttype = $|SPINOUT_BIGTUMBLE
@@ -1425,8 +1911,10 @@ local function spinouthandle(p,car)
 			end
 		else
 			local tumblemin = (spintype & SPINOUT_BIGTUMBLE) and -17*car.scale or -7*car.scale
+			
 			if car.oldmomz ~= nil
 			and car.oldmomz <= tumblemin
+			and car.tumblebounces
 				local div = 2*FU
 				if spintype & SPINOUT_BIGTUMBLE
 					div = FU*6/5
@@ -1439,23 +1927,34 @@ local function spinouthandle(p,car)
 				P_SetObjectMomZ(car,-thrust)
 				DoQuake(p,abs(thrust),TR)
 				S_StartSound(me,(abs(thrust) < 40*me.scale) and sfx_s3k5d or sfx_s3k5f)
+				car.tumblebounces = $-1
 			else
+				/*
 				car.threshold = $+1
 				car.painspin = $ - ($/6)
 				me.rollangle = 0
+				car.wipeout = 3
 				
 				if (abs(car.painspin) <= ANG15/4)
 				and car.threshold >= TR
 					endspinout = true
 				end
+				*/
+				
+				spintype = SPINOUT_SPIN
+				car.spinouttype = SPINOUT_SPIN
+				car.spinouttime = (TR*3/2) + 2
+				me.rollangle = 0
+				car.painspin = 0
 			end
 		end
 	elseif spintype & SPINOUT_SPIN
 		car.accel = $*9/10
-		local speed = GetCarSpeed(car,CS_VERT)*5
-		car.painspin = $+speed
+		local speed = clamp(8, (car.spinouttime+1)/8, 1)*AngleFixed(ANGLE_11hh)
+		car.painspin = $ - speed
 		
 		if grounded
+			/*
 			if (FixedHypot(car.momx - p.cmomx,car.momy - p.cmomy) <= me.scale*4)
 				car.threshold = $+1
 				car.painspin = $ - ($/6)
@@ -1471,6 +1970,10 @@ local function spinouthandle(p,car)
 					endspinout = true
 				end
 			end
+			*/
+			
+			car.spinouttime = $ - 1
+			endspinout = car.spinouttime <= 0
 		end
 	elseif spintype & SPINOUT_STUMBLE
 		car.accel = $*9/10
@@ -1504,19 +2007,18 @@ local function spinouthandle(p,car)
 				DoQuake(p,abs(thrust),TR)
 				S_StartSound(me,(abs(thrust) < 40*me.scale) and sfx_s3k5d or sfx_s3k5f)
 			else
-				if (FixedHypot(car.momx - p.cmomx,car.momy - p.cmomy) <= me.scale/15)
-				and car.accel == 0
-				and car.paintics >= TR
-					endspinout = true
-				end
+				spintype = SPINOUT_SPIN
+				car.spinouttype = SPINOUT_SPIN
+				car.spinouttime = (TR*3/2) + 2
+				
 				me.rollangle = 0
-				car.painspin = $ - ($/6)
+				car.painspin = 0
 			end
 		end
 		
 	end
 	
-	if car.paintics == 15*TR
+	if car.paintics >= 15*TR
 	or endspinout
 	and car.paintics > 5
 		car.paintics = 0
@@ -1548,6 +2050,7 @@ local function fxhandle(p,car,wallstickingang)
 	
 	--underwater tilt
 	if takis.inWater
+	and me.health
 		takis.tiltdo = true
 		local sidemove = -p.cmd.sidemove*55*FU
 		local movespeed = min(FixedDiv(takis.accspeed,22*FU),FU)
@@ -1576,6 +2079,32 @@ local function fxhandle(p,car,wallstickingang)
 	if car.stairjank
 		if car.stairjank < 0 then car.stairjank = 0 end
 		
+		do
+			if not (car.jank_fx and car.jank_fx.valid)
+				local follow = P_SpawnMobjFromMobj(car,0,0,0,MT_THOK)
+				follow.tics = -1
+				follow.fuse = -1
+				follow.tracer = me
+				follow.state = S_TAKIS_STAIRJANK
+				follow.color = SKINCOLOR_FUCHSIA
+				follow.blendmode = AST_ADD
+				car.jank_fx = follow
+			end
+			local jank = car.jank_fx
+			
+			jank.dispoffset = me.dispoffset + 1
+			jank.angle = car.angle
+			jank.destscale = car.scale
+			jank.scalespeed = jank.destscale
+			
+			P_MoveOrigin(jank,
+				car.x + car.momx,
+				car.y + car.momy,
+				car.z + takis.rmomz
+			)
+		end
+		
+		/*
 		if car.stairjank >= 13
 			local ang = car.angle+((leveltime % 4) < 2 and ANGLE_90 or -ANGLE_90)
 			local spawn = P_SpawnMobjFromMobj(car,
@@ -1594,8 +2123,8 @@ local function fxhandle(p,car,wallstickingang)
 				spark.momx,spark.momy = $1*3/4,$2*3/4
 			end
 			spawn.flags2 = $|MF2_DONTDRAW
-			
 		end
+		*/
 		
 		local ang = (ANGLE_11hh / 2 /
 					(17 / car.stairjank))
@@ -1610,13 +2139,25 @@ local function fxhandle(p,car,wallstickingang)
 		takis.tiltvalue = $+jankang
 		takis.tiltroll = $+jankang
 		car.stairjank = max($-1,0)
+	else
+		if (car.jank_fx and car.jank_fx.valid)
+			local jank = car.jank_fx
+			
+			jank.dispoffset = me.dispoffset + 1
+			jank.angle = car.angle
+			jank.destscale = car.scale
+			jank.scalespeed = jank.destscale
+			
+			P_MoveOrigin(jank,
+				car.x + car.momx,
+				car.y + car.momy,
+				car.z + takis.rmomz
+			)
+			
+			car.jank_fx.tracer = nil
+		end
 	end
 	
-	/*
-	if not extrastuff
-		car.friction = ORIG_FRICTION + (FU/128)
-	end
-	*/
 	if car.tiregrease
 		local degrease = 1
 		local speedin = GetCarSpeed(car)/FU/10
@@ -1690,30 +2231,72 @@ local function fxhandle(p,car,wallstickingang)
 			local radius = me.scale*16
 			local fa = (i*ANGLE_45)
 			local mz = takis.lastmomz/10
-			local dust = TakisSpawnDust(me,
-				fa,
-				0,
-				P_RandomRange(-1,2)*me.scale,
-				{
-					xspread = 0,
-					yspread = 0,
-					zspread = (P_RandomFixed()/2*((P_RandomChance(FU/2)) and 1 or -1)),
-					
-					thrust = 0,
-					thrustspread = 0,
-					
-					momz = P_RandomRange(0,1)*me.scale,
-					momzspread = P_RandomFixed()*((P_RandomChance(FU/2)) and 1 or -1),
-					
-					scale = me.scale,
-					scalespread = (P_RandomFixed()/2*((P_RandomChance(FU/2)) and 1 or -1)),
-					
-					fuse = 23+P_RandomRange(-2,3),
-				}
-			)
-			dust.momx = FixedMul(FixedMul(sin(fa),radius),mz)/2
-			dust.momy = FixedMul(FixedMul(cos(fa),radius),mz)/2
 			
+			local dust = P_SpawnMobjFromMobj(me,0,0,0,MT_SPINDUST)
+			dust.scale = FixedMul(me.scale,FU*8/10 + P_RandomFixed())
+			dust.momx,dust.momy = me.momx,me.momy
+			
+			P_Thrust(dust,fa,P_RandomRange(0,-15)*me.scale)
+			P_SetObjectMomZ(dust,P_RandomRange(0,3)*FU)
+			
+			dust.colorized = true
+			dust.color = SKINCOLOR_CLOUDY
+			
+			dust.momx = FixedMul(FixedMul(sin(fa),radius),mz)/2
+			dust.momy = FixedMul(FixedMul(cos(fa),radius),mz)/2			
+		end
+	end
+	
+	if car.nooffroad or CanISliptide(car)
+		if not (car.aura and car.aura.valid)
+			local follow = P_SpawnMobjFromMobj(car,0,0,0,MT_THOK)
+			follow.tics = -1
+			follow.fuse = -1
+			follow.tracer = me
+			follow.bigwind = true
+			follow.state = S_TAKIS_NWF_WIND
+			follow.sprite = SPR_TAKIS_NWF_WIND
+			follow.alpha = 0
+			follow.dontdrawforviewmobj = me
+			car.aura = follow
+		end
+		local aura = car.aura
+		
+		aura.dispoffset = me.dispoffset + 1
+		aura.angle = TakisMomAngle(car)
+		aura.destscale = car.scale
+		aura.scalespeed = aura.destscale
+		
+		aura.pitch,aura.roll = car.pitch,car.roll
+		local dist = 20*car.scale
+		P_MoveOrigin(aura,
+			car.x + car.momx + P_ReturnThrustX(nil,aura.angle,dist),
+			car.y + car.momy + P_ReturnThrustY(nil,aura.angle,dist),
+			car.z + takis.rmomz
+		)
+		aura.alpha = FixedCeil(ease.linear(FU/5, $, FU) * 100)/100
+	else
+		if (car.aura and car.aura.valid)
+			local aura = car.aura
+			
+			aura.dispoffset = me.dispoffset + 1
+			aura.angle = TakisMomAngle(car)
+			aura.destscale = car.scale
+			aura.scalespeed = aura.destscale
+			
+			aura.pitch,aura.roll = car.pitch,car.roll
+			local dist = 20*car.scale
+			P_MoveOrigin(aura,
+				car.x + car.momx + P_ReturnThrustX(nil,aura.angle,dist),
+				car.y + car.momy + P_ReturnThrustY(nil,aura.angle,dist),
+				car.z + car.rmomz
+			)
+			aura.alpha = FixedFloor(ease.linear(FU/5, $, 0) * 100)/100
+			
+			if car.aura.alpha == 0
+				P_RemoveMobj(car.aura)
+				car.aura = nil
+			end
 		end
 	end
 	
@@ -1799,21 +2382,15 @@ local function fxhandle(p,car,wallstickingang)
 	if car.waterrunning
 	or (me.eflags & (MFE_TOUCHWATER|MFE_UNDERWATER) == MFE_TOUCHWATER and car.grounded)
 	and GetCarSpeed(car) >= 3*FU
-		local radius = -(me.radius + 20*me.scale)
 		local myang = TakisMomAngle(car)
 		local angle = ANGLE_45
-		--?
-		local sidepushx = P_ReturnThrustX(nil,myang,-radius)
-		local sidepushy = P_ReturnThrustY(nil,myang,-radius)
 		
-		local scale = me.scale /**3/2
-		if takis.accspeed - p.runspeed < 20*FU
-			scale = $/2
-		end
-		*/
-		scale = FixedDiv(GetCarSpeed(car),car.basemaxspeed)
-		--scale = max($,me.scale)
-		radius = $ - scale
+		local scale = FixedDiv(GetCarSpeed(car),car.data.basenormalspeed*FU)
+		local radius = -(me.radius + 16*(me.scale + scale))
+		
+		--?
+		local sidepushx = P_ReturnThrustX(nil,myang,radius)
+		local sidepushy = P_ReturnThrustY(nil,myang,radius)
 		
 		if not (car.waterfxL and car.waterfxL.valid)
 			local effect = P_SpawnMobjFromMobj(me,
@@ -1824,7 +2401,7 @@ local function fxhandle(p,car,wallstickingang)
 			)
 			P_SetOrigin(effect, effect.x,effect.y,me.watertop)
 			effect.state = S_TAKIS_WATERSPLASH
-			effect.scale = scale
+			effect.scale = FixedMul(scale, car.scale)
 			effect.angle = R_PointToAngle2(effect.x,effect.y, me.x,me.y)
 			car.waterfxL = effect
 		end
@@ -1838,7 +2415,7 @@ local function fxhandle(p,car,wallstickingang)
 			)
 			P_SetOrigin(effect, effect.x,effect.y,me.watertop)
 			effect.state = S_TAKIS_WATERSPLASH
-			effect.scale = scale
+			effect.scale = FixedMul(scale, car.scale)
 			effect.angle = R_PointToAngle2(effect.x,effect.y, me.x,me.y)
 			car.waterfxR = effect
 		end
@@ -1849,14 +2426,16 @@ local function fxhandle(p,car,wallstickingang)
 			
 			if not (effect and effect.valid) then continue end
 			
-			P_MoveOrigin(effect,
-				car.x + P_ReturnThrustX(nil,myang + angle*i,radius) + sidepushx,
-				car.y + P_ReturnThrustY(nil,myang + angle*i,radius) + sidepushy,
+			local func = car.waterrunfxtime == 0 and P_SetOrigin or P_MoveOrigin
+			func(effect,
+				car.x + P_ReturnThrustX(nil,myang + angle*i,radius) - sidepushx,
+				car.y + P_ReturnThrustY(nil,myang + angle*i,radius) - sidepushy,
 				me.watertop --GetActorZ(me,effect,1)
 			)
-			effect.scale = scale
+			effect.scale = FixedMul(scale, car.scale)
 			effect.angle = myang + angle*i --R_PointToAngle2(effect.x,effect.y, me.x,me.y)
 		end
+		car.waterrunfxtime = $ + 1
 	else
 		if (car.waterfxL and car.waterfxL.valid)
 			P_RemoveMobj(car.waterfxL)
@@ -1866,9 +2445,12 @@ local function fxhandle(p,car,wallstickingang)
 			P_RemoveMobj(car.waterfxR)
 			car.waterfxR = nil
 		end
+		car.waterrunfxtime = 0
 	end
 	
+	if car.inpain then car.sliptidetilt = 0 end
 	if (car.sliptidetilt ~= 0)
+	and me.health
 		takis.tiltdo = false
 		takis.tiltvalue = 0
 		takis.tiltroll = 0
@@ -1884,6 +2466,12 @@ local function fxhandle(p,car,wallstickingang)
 		me.rollangle = angleadd + jankang
 		--takis.tiltvalue = $+angleadd
 		--takis.tiltroll = $+angleadd
+	elseif me.lastsliptilt
+		takis.tiltdo = false
+		takis.tiltvalue = 0
+		takis.tiltroll = 0
+		takis.tiltangle = 0
+		me.rollangle = 0
 	end
 	if (car.sliptide ~= 0)
 	and (leveltime & 1)
@@ -1900,10 +2488,9 @@ local function fxhandle(p,car,wallstickingang)
 			dust.momx = car.momx*6/5
 			dust.momy = car.momy*6/5
 		end
-		
-
 	end
 	
+	me.lastsliptilt = car.sliptidetilt
 	me.laststandingslope = me.standingslope
 	me.lastfloorz = planez --P_MobjFlip(me) == 1 and me.floorz or me.ceilingz
 	me.lastgrounded = car.grounded --P_IsObjectOnGround(car)
@@ -1941,6 +2528,11 @@ addHook("TouchSpecial",function(car,touch)
 	S_StartSound(kart,sfx_kartst)
 	kart.fuel = car.fuel or 100*FU
 	touch.player.inkart = 2
+	
+	if not (car.nopizzaface)
+		touch.kart_nopizzaface = true
+	end
+	
 end,MT_TAKIS_KART)
 
 addHook("MobjThinker",function(car)
@@ -1975,7 +2567,8 @@ addHook("MobjThinker",function(car)
 				if leveltime & 1 then off = -$ end
 				
 				car.spritexoffset = off
-
+				car.translation = "Takis_Hitlag"
+				
 				if car.hitlag == TR - 18
 					local sfx = P_SpawnGhostMobj(car)
 					sfx.flags2 = $|MF2_DONTDRAW
@@ -1993,12 +2586,7 @@ addHook("MobjThinker",function(car)
 						15,20
 					)
 					
-					local lo = P_SpawnMobjFromMobj(car,0,0,0,MT_TAKIS_KART_LEFTOVER)
-					P_SetObjectMomZ(lo,60*FU)
-					lo.angle = car.angle
-					lo.color = car.color
-					lo.destscale = car.scale*3/2
-					P_SetScale(lo,lo.destscale)
+					ExplodeKart(nil,car, false)
 					P_RemoveMobj(car)
 				end
 			else
@@ -2009,6 +2597,8 @@ addHook("MobjThinker",function(car)
 		end
 		return
 	end
+	
+	if not (displayplayer and displayplayer.valid) then return end
 	
 	if ((car.owner and car.owner.valid) and (displayplayer and displayplayer.valid) and displayplayer ~= car.owner)
 	or (TakisKart_Karters[skins[displayplayer.skin].name] ~= true)
@@ -2095,7 +2685,8 @@ local function brakegfx(p,car)
 		local spawn = spawner
 		if i == 1 then spawn = spawner2 end
 		
-		local angle = momang+FixedAngle(P_RandomRange(-20,20)*FU+P_RandomFixed())
+		local sign = (not i) and -1 or 1
+		local angle = momang+FixedAngle(P_RandomRange(-20,20)*FU+P_RandomFixed()) + ANGLE_45 * sign
 		if car.drift == 0
 			TakisKart_SpawnSpark(car,angle,SKINCOLOR_ORANGE,true)
 		else
@@ -2104,6 +2695,8 @@ local function brakegfx(p,car)
 			)
 		end
 	end
+	
+	spawntiredust(p,me,car)
 end
 
 --handle drifting and shit here
@@ -2135,6 +2728,9 @@ local function driftstuff(p,car,data)
 		else
 			car.sliptidetime = $-1
 			car.sliptidetilt = $*7/8
+			if (abs(car.sliptidetilt) <= ANGLE_11hh / 4)
+				car.sliptidetilt = 0
+			end
 			
 			if car.sliptidetime == 0
 			or true
@@ -2180,7 +2776,7 @@ local function driftstuff(p,car,data)
 			if GetCarSpeed(car) < FU
 			or GetCarSpeed(car,CS_ACCELNOABS) <= -car.basemaxspeed/3
 				car.driftbrake = TR
-			elseif GetCarSpeed(car) < 10*FU
+			elseif GetCarSpeed(car) < 10*min(TakisKart_GetGearMul(),FU)
 				if not car.ctrcar
 					car.driftspark = $*9/10
 				end
@@ -2193,15 +2789,8 @@ local function driftstuff(p,car,data)
 				stop = true
 			end
 			
-			--effects and whatnot
 			if not stop
-				
-				/*
-				takis.tiltdo = true
-				local sidemove = car.momt*24
-				local movespeed = min(FixedDiv(takis.accspeed,22*FU),FU)
-				takis.tiltvalue = $+FixedMul(sidemove,movespeed)
-				*/
+				local momang = car.angle + (ANGLE_45/5)*car.drift
 				
 				car.drifttime = $+1
 				if not (car.offroad)
@@ -2214,7 +2803,7 @@ local function driftstuff(p,car,data)
 					end
 				end
 				if car.bikemode
-					car.driftspark = min($,TakisKart_DriftSparkValue(car.stats)*2)
+					car.driftspark = min($, TakisKart_DriftSparkValue(car.stats)*2)
 				end
 				
 				local turndir = -(car.sidemove >= 0 and 1 or -1)
@@ -2222,84 +2811,16 @@ local function driftstuff(p,car,data)
 				
 				local driftdir = ((car.drift > 0) and 1 or -1)
 		
-				if not car.ctrcar
-				and not car.pogospring
-					--gain back some lost speed, but not when youre
-					--countersteering
-					if car.maxspeed < car.basemaxspeed
-					and (turndir == driftdir)
-					and not car.driftboost
-						if GetCarSpeed(car) >= car.maxspeed
-							car.maxspeed = $+(FU/255)
-						end
-						
-					end
-				end
-				
 				--you dont just get "free speed", you need to actually
 				--maintain it
 				if GetCarSpeed(car) <= car.maxspeed - 2*FU
 				and car.maxspeed >= car.basemaxspeed + 2*FU
 					car.maxspeed = max(GetCarSpeed(car),car.basemaxspeed)
 				elseif GetCarSpeed(car) <= car.basemaxspeed
-					car.maxspeed = $ + (FU/15)
+					car.maxspeed = min($ + (FU/15), car.basemaxspeed)
 				end
 				
-				local diff = car.oldangle-car.angle
-				local sign = 1
-				if car.drift < 0
-					sign = -1
-				end
-				local drift = car.drift*sign
-				
-				local momang = car.angle + (ANGLE_45/5)*car.drift
-				
-				local DS_minscale = FU*7/10
-				local DS_maxscale = FU*13/10
-				
-				if not car.ctrcar
-				and not car.pogospring
-					if not (car.driftfxL and car.driftfxL.valid)
-						local spawner = P_SpawnMobjFromMobj(me,
-							P_ReturnThrustX(nil,momang,-FixedDiv(me.radius,me.scale)),
-							P_ReturnThrustY(nil,momang,-FixedDiv(me.radius,me.scale)),
-							0,
-							MT_TAKIS_DRIFTSPARK
-						)
-						P_SetOrigin(spawner,
-							spawner.x+FixedMul(me.radius*5/2,cos(momang+ANGLE_90)),
-							spawner.y+FixedMul(me.radius*5/2,sin(momang+ANGLE_90)),
-							spawner.z
-						)
-						spawner.angle = R_PointToAngle2(
-							spawner.x,spawner.y,
-							me.x,me.y
-						)
-						--spawner.tracer = car
-						car.driftfxL = spawner
-					end
-					
-					if not (car.driftfxR and car.driftfxR.valid)
-						local spawner2 = P_SpawnMobjFromMobj(me,
-							P_ReturnThrustX(nil,momang,-FixedDiv(me.radius,me.scale)),
-							P_ReturnThrustY(nil,momang,-FixedDiv(me.radius,me.scale)),
-							0,
-							MT_TAKIS_DRIFTSPARK
-						)
-						P_SetOrigin(spawner2,
-							spawner2.x-FixedMul(me.radius*5/2,cos(momang+ANGLE_90)),
-							spawner2.y-FixedMul(me.radius*5/2,sin(momang+ANGLE_90)),
-							spawner2.z
-						)
-						spawner2.angle = R_PointToAngle2(
-							spawner2.x,spawner2.y,
-							me.x,me.y
-						)
-						--spawner2.tracer = car
-						car.driftfxR = spawner2
-					end
-				end
-				
+				car.driftfxS = $*4/5
 				if TakisKart_DriftLevel(data.stats,car.driftspark) ~= car.olddlevel
 					S_StartSoundAtVolume(car,sfx_s3ka2,192)
 					local level = TakisKart_DriftLevel(data.stats,car.driftspark)
@@ -2318,265 +2839,23 @@ local function driftstuff(p,car,data)
 					for i = 10,P_RandomRange(15,20)
 						local angle = momang+FixedAngle(P_RandomRange(-20,20)*FU+P_RandomFixed())
 						local color = TakisKart_DriftColor(TakisKart_DriftLevel(data.stats,car.driftspark))
-						local spark = TakisKart_SpawnSpark(car,angle,color)					
+						local spark = TakisKart_SpawnSpark(car,angle,color)
 					end
 					
 					car.driftfxS = $+FU
 					
 				end
 				
-				/*
-				local mul = FU
-				if GetCarSpeed(car) > (car.basemaxspeed)*14/10
-				and not car.ctrcar
-					mul = FixedDiv(GetCarSpeed(car),(car.basemaxspeed)*14/10)
-				end
-				
-				if mul > FU
-					local spawn = car.driftfxR
-					if car.drift > 0 then spawn = car.driftfxL end
-					for i = 3,P_RandomRange(5,7)
-						if not (spawn and spawn.valid) then break end
-						
-						local dust = TakisSpawnDust(spawn,
-							spawn.angle+FixedAngle(P_RandomRange(-20,20)*FU+P_RandomFixed()),
-							P_RandomRange(0,-20),
-							P_RandomRange(-1,2)*me.scale,
-							{
-								xspread = (P_RandomFixed()*((P_RandomChance(FU/2)) and 1 or -1)),
-								yspread = (P_RandomFixed()*((P_RandomChance(FU/2)) and 1 or -1)),
-								zspread = (P_RandomFixed()/2*((P_RandomChance(FU/2)) and 1 or -1)),
-								
-								thrust = 0,
-								thrustspread = 0,
-								
-								momz = P_RandomRange(0,5)*me.scale*TakisKart_DriftLevel(data.stats,car.driftspark),
-								momzspread = P_RandomFixed()*((P_RandomChance(FU/2)) and 1 or -1),
-								
-								scale = me.scale,
-								scalespread = (P_RandomFixed()/2*((P_RandomChance(FU/2)) and 1 or -1)),
-								
-								fuse = 23+P_RandomRange(-2,3),
-							}
-						)
-						dust.colorized = true
-						dust.color = spawn.color
-						dust.tracer = me
-						
-					end
-					
-				end
-				*/
-				
-				do
-					local color = TakisKart_DriftColor(TakisKart_DriftLevel(data.stats,car.driftspark))
-					local offx = P_ReturnThrustX(nil,momang + ANGLE_90*sign,-me.radius) 
-					local offy = P_ReturnThrustY(nil,momang + ANGLE_90*sign,-me.radius) 
-					local newangle = momang + ((ANGLE_45/5)*car.drift)
-					local spawndust = false
-					
-					if (turndir ~= 0
-					or GetCarSpeed(car) <= 15*FU)
-					and (leveltime % 6 == 0)
-						S_StartSound(car,sfx_kartsc)
-						spawndust = true
-					end
-					
-					if car.grounded
-					and (me.lastgrounded == false)
-						S_StartSound(car,sfx_kartsc)
-						spawndust = true
-					end
-					
-					if spawndust
-						spawntiredust(p,me,car)
-					end
-					
-					for i = -1,1,2
-					
-						local spawn = car.driftfxL
-						if i == 1 then spawn = car.driftfxR end
-						
-						if not (spawn and spawn.valid) then continue end
-						
-						if i == sign
-							spawn.dispoffset = me.dispoffset + 2
-						else
-							spawn.dispoffset = me.dispoffset - 2
-						end
-						
-						local newx = me.x + P_ReturnThrustX(nil,momang + ANGLE_135*i, 42*me.scale) + offx
-						local newy = me.y + P_ReturnThrustY(nil,momang + ANGLE_135*i, 42*me.scale) + offy
-						
-						spawn.color = color
-						spawn.scale = me.scale
-						spawn.tracer = car
-						
-						/*
-						for j = 1,2
-							local g = P_SpawnGhostMobj(spawn)
-							P_SetOrigin(g,
-								newx + P_ReturnThrustX(nil,momang + ANGLE_135*i, 32*me.scale) + (offx)*j,
-								newy + P_ReturnThrustY(nil,momang + ANGLE_135*i, 32*me.scale) + (offy)*j,
-								g.z
-							)
-							g.momx,g.momy = car.momx,car.momy
-							g.destscale = 0
-							g.tics = 3
-						end
-						*/
-						
-						if car.driftbrake
-							local angle = momang+FixedAngle(P_RandomRange(-20,20)*FU+P_RandomFixed())
-							TakisKart_SpawnSpark(spawn,angle,SKINCOLOR_ORANGE,true)
-						end
-						
-						P_MoveOrigin(spawn,
-							newx,
-							newy,
-							GetActorZ(me,spawn,1)
-						)
-						if me.standingslope
-							spawn.z = P_GetZAt(me.standingslope,spawn.x,spawn.y)
-						end
-						
-						spawn.angle = newangle
-						
-						local s1 = FU
-						if turndir ~= 0
-							if turndir == driftdir
-								if sign == i
-									s1 = DS_maxscale
-								else
-									s1 = DS_minscale
-								end
-							else
-								if sign == -i
-									s1 = DS_maxscale
-								else
-									s1 = DS_minscale
-								end
-								
-							end
-						end
-						local stagecharge = TakisKart_DriftSparkValue(data.stats)
-						
-						--s1 = FixedMul($, FU/2 + FixedDiv(car.driftspark*FU,stagecharge*4*FU))
-						s1 = $1+car.driftfxS
-						spawn.spritexscale,spawn.spriteyscale = s1,s1
-					
-						local chance = 0
-						if car.driftspark > stagecharge
-							chance = FixedDiv(car.driftspark - stagecharge,stagecharge*3)
-							if s1 == DS_minscale
-								chance = $/3
-							end
-							if car.driftspark ~= stagecharge*4
-								chance = $/3
-							end
-						end
-						
-						if P_RandomChance(chance)
-							local spark = P_SpawnMobjFromMobj(me,
-								newx - me.x,newy - me.y,
-								0,
-								MT_SOAP_SUPERTAUNT_FLYINGBOLT
-							)
-							spark.tracer = me
-							spark.state = P_RandomRange(S_SOAP_SUPERTAUNT_FLYINGBOLT1,S_SOAP_SUPERTAUNT_FLYINGBOLT5)			
-							spark.blendmode = AST_ADD
-							spark.color = color
-							spark.angle = R_PointToAngle2(
-								spark.x,spark.y,
-								me.x,me.y
-							)
-							P_SetObjectMomZ(spark,P_RandomRange(7,12)*FU)
-							P_Thrust(spark,spark.angle,P_RandomRange(-15,-20)*spark.scale)
-							spark.momx,spark.momy = $+me.momx,$+me.momy
-							spark.allowothers = true
-							spark.destscale = 0
-							spark.scalespeed = P_RandomRange(FU/12,FU/2)
-						end
-						
-					end
-				end
-				
-				if car.ctrcar
-					for i = 1,1
-						car.driftspark = 0
-						car.maxdrifttime = TR*12/10
-						local maxdrifttime = car.maxdrifttime
-						
-						local boost = FixedDiv(car.drifttime*FU,maxdrifttime*FU)
-						--boost = ease.outcubic(FU/2,$,FU)
-						boost = $+FU
-						
-						if car.drifttime > maxdrifttime*2
-							car.driftedout = true
-							car.drift = 0
-							TakisKart_DoSpinout(p,nil,SPINOUT_SPIN)
-							return
-						elseif car.drifttime > maxdrifttime
-							if car.drifttime == maxdrifttime+1
-								S_StartSound(car,sfx_cdfm00)
-							end
-							boost = 0
-							break
-						end
-						
-						print(L_FixedDecimal(boost))
-						
-						if car.maxspeed > car.basemaxspeed
-						--and not car.driftboost
-							car.maxspeed = car.basemaxspeed
-						end
-						
-						if p.cmd.buttons & BT_JUMP
-						and not (p.lastbuttons & BT_JUMP)
-							if car.drifttime < car.maxdrifttime*2/5
-								car.drifttime = 0
-								S_StartSound(car,sfx_cdfm00)
-								break
-							end
-							
-							boost = $*12/10
-							local driftboost = 0
-							local drifttime = 0
-							driftboost = FixedMul(3*car.scale,boost)
-							drifttime = TR/2 --FixedMul(TR/2,boost)
-							
-							print("BOOST "..L_FixedDecimal(driftboost))
-						
-							P_Thrust(car,
-								car.angle,
-								driftboost
-							)
-							
-							S_StartSound(car,sfx_cltch2)
-							if car.driftboost < drifttime+1
-								car.driftboost = drifttime+1
-							end 
-							car.maxspeed = car.basemaxspeed*3/2
-							car.basemaxspeed = $*3/2
-							car.accel = max($,car.basemaxspeed*3/2)
-							car.drifttime = 0
-						end
-					end	
-				end
-				
-				car.driftfxS = $*4/5
 				
 			end
 			
 		end
 		
 		--drift sliding
-		if P_IsObjectOnGround(car)
-			car.momt = $+(car.drift*2*FU)
+		if P_IsObjectOnGround(car) or car.waterrunning
+			car.angle = $ + FixedAngle(FixedMul(car.drift*FU, tofixed("0.34")))
 		end
 	else
-		--keep our drift if we let go midair
-		
 		--if we let go grounded, then mini turbo
 		--if grounded
 		if car.driftspark >= TakisKart_DriftSparkValue(data.stats)
@@ -2621,8 +2900,9 @@ local function driftstuff(p,car,data)
 				)
 			end
 			
+			car.driftfxS = 0
 			car.driftdiff = car.angle
-			car.angle = $-(driftval(p,car,car.momt/FU,data)+((ANGLE_45/9)*car.drift))*14/10
+			car.angle = $ - (driftval(p,car,car.momt/FU,data) + (37*FU / 5)*car.drift)
 			car.driftdiff = FixedAngle(AngleFixed(car.angle) - AngleFixed($))
 			if AngleFixed(car.driftdiff) > 180*FU
 				car.driftdiff = InvAngle($)
@@ -2639,15 +2919,15 @@ local function driftstuff(p,car,data)
 					car.momz = 0
 				end
 			end
+			car.tiregrease = max($, 5)
 			
 			S_StartSound(car,sfx_s23c)
-			car.driftboost = turbotime
+			car.driftboost = max(turbotime, $)
 			if car.driftboost > oldturbo
 				car.driftboost = (38 + car.stats[2] + car.stats[1]) * $ /40
 			end
 			
 			car.maxspeed = car.basemaxspeed*3/2
-			car.accel = max($,car.maxspeed)
 		elseif car.driftspark > 0
 			
 			--check if we wanted to sliptide first
@@ -2674,8 +2954,8 @@ local function driftstuff(p,car,data)
 		car.driftbrake = 0
 	end
 	
-	if (car.drift == 0
-	or not car.grounded)
+	if (car.drift == 0)
+	--or (car.driftspark == 0 and not car.grounded)
 		for i = 0,1
 			local spawn = car.driftfxL
 			if i == 1 then spawn = car.driftfxR end
@@ -2686,11 +2966,221 @@ local function driftstuff(p,car,data)
 		end
 	end
 	
+	if (car.drift ~= 0)
+		local momang = car.angle + (ANGLE_45/5)*car.drift
+		
+		local diff = car.oldangle-car.angle
+		local sign = 1
+		if car.drift < 0
+			sign = -1
+		end
+		local drift = car.drift*sign
+		
+		local DS_minscale = FU*7/10
+		local DS_maxscale = FU*13/10
+		
+		local turndir = -(car.sidemove >= 0 and 1 or -1)
+		if (abs(car.sidemove) < CMD_DEADZONE) then turndir = 0 end
+		
+		local driftdir = ((car.drift > 0) and 1 or -1)
+		
+		--spawn effects
+		if car.driftspark >= TakisKart_DriftSparkValue(data.stats)
+			if not (car.driftfxL and car.driftfxL.valid)
+				local spawner = P_SpawnMobjFromMobj(me,
+					P_ReturnThrustX(nil,momang,-FixedDiv(me.radius,me.scale)),
+					P_ReturnThrustY(nil,momang,-FixedDiv(me.radius,me.scale)),
+					0,
+					MT_TAKIS_DRIFTSPARK
+				)
+				P_SetOrigin(spawner,
+					spawner.x+FixedMul(me.radius*5/2,cos(momang+ANGLE_90)),
+					spawner.y+FixedMul(me.radius*5/2,sin(momang+ANGLE_90)),
+					spawner.z
+				)
+				spawner.angle = R_PointToAngle2(
+					spawner.x,spawner.y,
+					me.x,me.y
+				)
+				--spawner.tracer = car
+				car.driftfxL = spawner
+			end
+			
+			if not (car.driftfxR and car.driftfxR.valid)
+				local spawner2 = P_SpawnMobjFromMobj(me,
+					P_ReturnThrustX(nil,momang,-FixedDiv(me.radius,me.scale)),
+					P_ReturnThrustY(nil,momang,-FixedDiv(me.radius,me.scale)),
+					0,
+					MT_TAKIS_DRIFTSPARK
+				)
+				P_SetOrigin(spawner2,
+					spawner2.x-FixedMul(me.radius*5/2,cos(momang+ANGLE_90)),
+					spawner2.y-FixedMul(me.radius*5/2,sin(momang+ANGLE_90)),
+					spawner2.z
+				)
+				spawner2.angle = R_PointToAngle2(
+					spawner2.x,spawner2.y,
+					me.x,me.y
+				)
+				--spawner2.tracer = car
+				car.driftfxR = spawner2
+			end
+		else
+			if (car.driftfxL and car.driftfxL.valid)
+				P_RemoveMobj(car.driftfxL)
+				car.driftfxL = nil
+			end
+			if (car.driftfxR and car.driftfxR.valid)
+				P_RemoveMobj(car.driftfxR)
+				car.driftfxR = nil
+			end
+		end
+		
+		--move effects
+		do
+			local color = TakisKart_DriftColor(TakisKart_DriftLevel(data.stats,car.driftspark))
+			local offx = P_ReturnThrustX(nil,momang + ANGLE_90*sign,-me.radius) 
+			local offy = P_ReturnThrustY(nil,momang + ANGLE_90*sign,-me.radius) 
+			local newangle = momang + ((ANGLE_45/5)*car.drift)
+			local spawndust = false
+			
+			if (turndir ~= 0
+			or GetCarSpeed(car) <= 15*FU)
+			--and (leveltime % 6 == 0)
+				spawndust = true
+			end
+			
+			if car.grounded
+			and (me.lastgrounded == false)
+				spawndust = true
+			end
+			
+			if not (car.grounded and car.drifthopoff == 0) then spawndust = false end
+			
+			if spawndust
+				if (leveltime % 6 == 0)
+					S_StartSound(car,sfx_kartsc)
+				end
+				spawndriftdust(p,me,car)
+				--spawntiredust(p,me,car)
+			end
+			
+			for i = -1,1,2
+				
+				local spawn = car.driftfxL
+				if i == 1 then spawn = car.driftfxR end
+				
+				if not (spawn and spawn.valid) then continue end
+				
+				if i == sign
+					spawn.dispoffset = me.dispoffset + 2
+				else
+					spawn.dispoffset = me.dispoffset - 2
+				end
+				
+				local newx = me.x + P_ReturnThrustX(nil,momang + ANGLE_135*i, 42*me.scale) + offx
+				local newy = me.y + P_ReturnThrustY(nil,momang + ANGLE_135*i, 42*me.scale) + offy
+				
+				spawn.color = color
+				spawn.scale = me.scale
+				spawn.tracer = car
+				
+				/*
+				for j = 1,2
+					local g = P_SpawnGhostMobj(spawn)
+					P_SetOrigin(g,
+						newx + P_ReturnThrustX(nil,momang + ANGLE_135*i, 32*me.scale) + (offx)*j,
+						newy + P_ReturnThrustY(nil,momang + ANGLE_135*i, 32*me.scale) + (offy)*j,
+						g.z
+					)
+					g.momx,g.momy = car.momx,car.momy
+					g.destscale = 0
+					g.tics = 3
+				end
+				*/
+				
+				if car.driftbrake
+					local angle = momang+FixedAngle(P_RandomRange(-20,20)*FU+P_RandomFixed())
+					TakisKart_SpawnSpark(spawn,angle,SKINCOLOR_ORANGE,true)
+				end
+				
+				P_MoveOrigin(spawn,
+					newx,
+					newy,
+					GetActorZ(me,spawn,1)
+				)
+				if me.standingslope
+					spawn.z = P_GetZAt(me.standingslope,spawn.x,spawn.y)
+				end
+				
+				spawn.angle = newangle
+				
+				local s1 = FU
+				if turndir ~= 0
+					if turndir == driftdir
+						if sign == i
+							s1 = DS_maxscale
+						else
+							s1 = DS_minscale
+						end
+					else
+						if sign == -i
+							s1 = DS_maxscale
+						else
+							s1 = DS_minscale
+						end
+						
+					end
+				end
+				local stagecharge = TakisKart_DriftSparkValue(data.stats)
+				
+				--s1 = FixedMul($, FU/2 + FixedDiv(car.driftspark*FU,stagecharge*4*FU))
+				s1 = $1+car.driftfxS
+				spawn.spritexscale,spawn.spriteyscale = s1,s1
+			
+				local chance = 0
+				if car.driftspark > stagecharge
+					chance = FixedDiv(car.driftspark - stagecharge,stagecharge*3)
+					if s1 == DS_minscale
+						chance = $/3
+					end
+					if car.driftspark ~= stagecharge*4
+						chance = $/3
+					end
+				end
+				
+				if P_RandomChance(chance)
+					local spark = P_SpawnMobjFromMobj(me,
+						newx - me.x,newy - me.y,
+						0,
+						MT_SOAP_SUPERTAUNT_FLYINGBOLT
+					)
+					spark.tracer = me
+					spark.state = P_RandomRange(S_SOAP_SUPERTAUNT_FLYINGBOLT1,S_SOAP_SUPERTAUNT_FLYINGBOLT5)			
+					spark.blendmode = AST_ADD
+					spark.color = color
+					spark.angle = R_PointToAngle2(
+						spark.x,spark.y,
+						me.x,me.y
+					)
+					P_SetObjectMomZ(spark,P_RandomRange(7,12)*FU)
+					P_Thrust(spark,spark.angle,P_RandomRange(-15,-20)*spark.scale)
+					spark.momx,spark.momy = $+me.momx,$+me.momy
+					spark.allowothers = true
+					spark.destscale = 0
+					spark.scalespeed = P_RandomRange(FU/12,FU/2)
+				end
+				
+			end
+		end
+	end
+	
+	local fakegrounded = (grounded and car.drifthopoff == 0)
 	if car.drift ~= 0
 	and not S_SoundPlaying(car,sfx_kartdr)
-	and grounded
+	and fakegrounded
 		S_StartSoundAtVolume(car,sfx_kartdr,driftvolume)
-	elseif (car.drift == 0 or not grounded)
+	elseif (car.drift == 0 or not fakegrounded)
 		S_StopSoundByID(car,sfx_kartdr)
 	end
 
@@ -2831,34 +3321,271 @@ local function DoPogoSpring(p,me,car,sector)
 		return
 	end
 	
+	if (car.pogocooldown) then return end
+	
 	local vscale = MAPSCALE + (me.scale - MAPSCALE)
 	me.eflags = $|MFE_SPRUNG
 	
-	local minspeed = 48
-	local maxspeed = 72
+	local minspeed = 48<<FRACBITS
+	local maxspeed = 72<<FRACBITS
 	
 	local thrust = 3*GetCarSpeed(car)/2
-	if thrust < minspeed<<FRACBITS
-		thrust = minspeed<<FRACBITS
+	if thrust < minspeed
+		thrust = minspeed
 	end
-	if thrust > maxspeed<<FRACBITS
-		thrust = maxspeed<<FRACBITS
-	end
-	
-	if not car.pogospring
-		S_StartSound(car,sfx_kc2f)
+	if thrust > maxspeed
+		thrust = maxspeed
 	end
 	
 	car.momz = P_MobjFlip(me) * FixedMul(sin(ANGLE_22h),FixedMul(thrust,vscale))
-	car.pogospring = 2
 	
 	if me.eflags & MFE_UNDERWATER
 		car.momz = (177 * $)/200
 	end
 	me.pitch,me.roll,car.pitch,car.roll = 0,0,0,0
 	P_MoveOrigin(me,car.x,car.y,car.z)
+	
 	car.pogosector = car.subsector.sector
-	car.pogospeeds = {minspeed*FU,maxspeed*FU}
+	car.pogospeeds = {24*FU,28*FU}
+	car.pogocooldown = 4
+end
+
+local sneaker_panels = {
+	["BOSTE01"] = true,
+	["BOSTE02"] = true,
+	["BOSTE03"] = true,
+	["BOSTE04"] = true,
+	["BOSTE05"] = true,
+	["BOSTE06"] = true,
+
+	["BOSTN01"] = true,
+	["BOSTN02"] = true,
+	["BOSTN03"] = true,
+	["BOSTN04"] = true,
+	["BOSTN05"] = true,
+	["BOSTN06"] = true,
+
+	["BOSTS01"] = true,
+	["BOSTS02"] = true,
+	["BOSTS03"] = true,
+	["BOSTS04"] = true,
+	["BOSTS05"] = true,
+	["BOSTS06"] = true,
+
+	["BOSTW01"] = true,
+	["BOSTW02"] = true,
+	["BOSTW03"] = true,
+	["BOSTW04"] = true,
+	["BOSTW05"] = true,
+	["BOSTW06"] = true,
+	
+	--small
+	["BOSTE01S"] = true,
+	["BOSTE02S"] = true,
+	["BOSTE03S"] = true,
+	["BOSTE04S"] = true,
+	["BOSTE05S"] = true,
+	["BOSTE06S"] = true,
+
+	["BOSTN01S"] = true,
+	["BOSTN02S"] = true,
+	["BOSTN03S"] = true,
+	["BOSTN04S"] = true,
+	["BOSTN05S"] = true,
+	["BOSTN06S"] = true,
+
+	["BOSTS01S"] = true,
+	["BOSTS02S"] = true,
+	["BOSTS03S"] = true,
+	["BOSTS04S"] = true,
+	["BOSTS05S"] = true,
+	["BOSTS06S"] = true,
+
+	["BOSTW01S"] = true,
+	["BOSTW02S"] = true,
+	["BOSTW03S"] = true,
+	["BOSTW04S"] = true,
+	["BOSTW05S"] = true,
+	["BOSTW06S"] = true,
+
+	--tiny
+	["BOSTE01X"] = true,
+	["BOSTE02X"] = true,
+	["BOSTE03X"] = true,
+	["BOSTE04X"] = true,
+	["BOSTE05X"] = true,
+	["BOSTE06X"] = true,
+
+	["BOSTN01X"] = true,
+	["BOSTN02X"] = true,
+	["BOSTN03X"] = true,
+	["BOSTN04X"] = true,
+	["BOSTN05X"] = true,
+	["BOSTN06X"] = true,
+
+	["BOSTS01X"] = true,
+	["BOSTS02X"] = true,
+	["BOSTS03X"] = true,
+	["BOSTS04X"] = true,
+	["BOSTS05X"] = true,
+	["BOSTS06X"] = true,
+
+	["BOSTW01X"] = true,
+	["BOSTW02X"] = true,
+	["BOSTW03X"] = true,
+	["BOSTW04X"] = true,
+	["BOSTW05X"] = true,
+	["BOSTW06X"] = true,
+}
+
+local strong_panels = {
+	["CHRGN01"] = true,
+	["CHRGN02"] = true,
+	["CHRGN03"] = true,
+	["CHRGN04"] = true,
+	["CHRGN05"] = true,
+	["CHRGN06"] = true,
+	["CHRGN07"] = true,
+	["CHRGN08"] = true,
+	["CHRGN09"] = true,
+	["CHRGN10"] = true,
+	["CHRGN11"] = true,
+	["CHRGN12"] = true,
+	["CHRGN13"] = true,
+	["CHRGN14"] = true,
+	["CHRGN15"] = true,
+	["CHRGN16"] = true,
+	
+	--small
+	["CHRGN01S"] = true,
+	["CHRGN02S"] = true,
+	["CHRGN03S"] = true,
+	["CHRGN04S"] = true,
+	["CHRGN05S"] = true,
+	["CHRGN06S"] = true,
+	["CHRGN07S"] = true,
+	["CHRGN08S"] = true,
+	["CHRGN09S"] = true,
+	["CHRGN10S"] = true,
+	["CHRGN11S"] = true,
+	["CHRGN12S"] = true,
+	["CHRGN13S"] = true,
+	["CHRGN14S"] = true,
+	["CHRGN15S"] = true,
+	["CHRGN16S"] = true,
+}
+
+local spring_panels = {
+	["SPP32F1"] = true,
+	["SPP32F2"] = true,
+	["SPP32F3"] = true,
+	["SPP32F4"] = true,
+	["SPP32F5"] = true,
+	["SPP32F6"] = true,
+	["SPP32F7"] = true,
+	["SPP32F8"] = true,
+	["SPP32F9"] = true,
+	
+	["SPP64F1"] = true,
+	["SPP64F2"] = true,
+	["SPP64F3"] = true,
+	["SPP64F4"] = true,
+	
+	["SPPINGB"] = true,
+	["SPPINGBS"] = true,
+	["SPPING"] = true,
+	["SPPINGS"] = true,
+	["SPPINGY"] = true,
+	["SPPINGYS"] = true,
+	["SPPINGG"] = true,
+	["SPPINGGS"] = true,
+}
+local trick_panels = {
+	--trick springs too
+	["SPRINGG1"] = true,
+	["SPRINGY1"] = true,
+	["SPRINGR1"] = true,
+	["SPRINGB1"] = true,
+
+	["SPRINGG2"] = true,
+	["SPRINGY2"] = true,
+	["SPRINGR2"] = true,
+	["SPRINGB2"] = true,
+
+	["SPRINGG3"] = true,
+	["SPRINGY3"] = true,
+	["SPRINGR3"] = true,
+	["SPRINGB3"] = true,
+
+	["SPRINGG4"] = true,
+	["SPRINGY4"] = true,
+	["SPRINGR4"] = true,
+	["SPRINGB4"] = true,
+
+	["SPRINGG5"] = true,
+	["SPRINGY5"] = true,
+	["SPRINGR5"] = true,
+	["SPRINGB5"] = true,
+}
+
+local function rr_compat(p,me,car, floorpic)
+	
+	--udmf panel
+	if sneaker_panels[floorpic]
+	and car.grounded
+		if not car.boostpanel
+		or car.lastspecialsector ~= car.subsector.sector
+			P_Thrust(car,car.angle,15*car.scale)
+			S_StartSound(car,sfx_cdfm01)
+		end
+		car.boostpanel = TR
+		car.forceaccel = max($,TR)
+		car.linepanel = 0
+		car.lastspecialsector = car.subsector.sector
+		car.outrun = 40*FU
+	end
+	
+	--charger panels
+	if strong_panels[floorpic]
+	and car.grounded
+		if not car.boostpanel
+		or car.lastspecialsector ~= car.subsector.sector
+			P_Thrust(car,car.angle,55*car.scale)
+			S_StartSound(car,sfx_cdfm01)
+		end
+		car.boostpanel = TR
+		car.forceaccel = max($,TR)
+		car.linepanel = 0
+		car.lastspecialsector = car.subsector.sector
+		car.outrun = 160*FU
+	end
+	
+	if (spring_panels[floorpic]
+	or trick_panels[floorpic])
+	and not car.pogocooldown
+	and car.grounded
+		local hscale = MAPSCALE + (MAPSCALE - me.scale)
+		local minspeed = 24*hscale
+		local pushangle = FixedHypot(car.momx,car.momy) and R_PointToAngle2(0,0,car.momx,car.momy) or me.angle
+		
+		if not (me.eflags & MFE_SPRUNG)
+		and not car.pogospring
+			if FixedMul(GetCarSpeed(car),me.scale) < minspeed
+				P_InstaThrust(car,pushangle,minspeed)
+			end
+			
+			car.pogospring = 1
+			S_StartSound(car,sfx_kc2f)
+			DoPogoSpring(p,me,car,sec)
+			
+			if trick_panels[floorpic]
+				car.momz = $ * 3
+			else
+				car.momz = $ * 2
+			end
+		end
+	end
+	
 end
 
 local function getkartstats(car,type,stat)
@@ -2880,8 +3607,11 @@ local function getkartstats(car,type,stat)
 			--TODO: separate variable for accelboost
 			FixedDiv(car.maxspeed,
 				car.data.basenormalspeed*TakisKart_GetGearMul()
-			)
+			) + car.accelboost
 		)
+		if car.outrun
+			finalspeed = $ + (car.outrun) --* FU)
+		end
 		return finalspeed
 	--K_GetKartAccel
 	else
@@ -2903,7 +3633,7 @@ end
 local function kartnewspeed(p,me,car,data)
 	local accelmax = 4000
 	local p_speed = getkartstats(car,1,car.stats[1])
-	local p_accel = getkartstats(car,2,car.stats[2])*5/4
+	local p_accel = getkartstats(car,2,car.stats[2])*7/4
 	
 	local newspeed,oldspeed
 	
@@ -2919,18 +3649,19 @@ local function kartnewspeed(p,me,car,data)
 end
 
 local function kart3dmovement(p,me,car,data,moving,reversing)
-	local finalspeed = kartnewspeed(p,me,car,data)
+	local finalspeed = abs(kartnewspeed(p,me,car,data))
+	car.outrun = ease.linear(FU/2, $, 0)
 	--finalspeed = $ + FixedDiv(car.maxspeed,car.basemaxspeed) - FU
-	
-	if car.inpain
-	or car.stasis
-		return 0
-	end
 	
 	local movemul = FU
 	local forwardmove = reversing and reversing or moving
 	if abs(forwardmove) > CMD_DEADZONE
 		forwardmove = $ + (forwardmove >= 0 and abs(p.cmd.sidemove/2) or -abs(p.cmd.sidemove/2))
+	end
+	
+	if car.inpain
+	or car.stasis
+		forwardmove = 0
 	end
 	
 	forwardmove = clamp(-50,$,50)
@@ -2943,24 +3674,30 @@ local function kart3dmovement(p,me,car,data,moving,reversing)
 	if forwardmove >= 0
 		finalspeed = FixedMul($,movemul)
 	else
-		finalspeed = FixedMul(-$/2,movemul)
+		finalspeed = FixedMul(-$*4/5,movemul)
 	end
+	/*
 	if p.takistable.inWater
-		movepush = $*4/5
+		finalspeed = $*4/5
 	end
+	*/
 	
 	finalspeed = FixedMul($,car.scale)
 	return finalspeed
 end
 
---TODO: braking
 local function dokartacceleration(p,me,car,data,moving,reversing)
 	
 	local takis = p.takistable
 	
 	local movepush = 0
 	local moveangle = car.angle
-		
+	
+	if car.friction == ORIG_FRICTION
+		car.friction = KART_FRICTION
+	end
+	car.movefactor = me.movefactor
+
 	/*
 	if extrastuff or false
 		if car.grounded	
@@ -2969,46 +3706,103 @@ local function dokartacceleration(p,me,car,data,moving,reversing)
 	--ALWAYS allow midair acceleration
 	else
 	*/
+	
+	--acrobatics
+	/*
+	if abs(reversing) > CMD_DEADZONE
+	and not P_IsObjectOnGround(car)
+	and not car.tricked
+		car.tricked = true
+		car.trickcount = $ + 1
+		car.tricklasting = TR
+		
+		P_SetObjectMomZ(car, 5*FU)
+		P_InstaThrust(car, TakisMomAngle(car),
+			FixedMul((GetCarSpeed(car) * 3/4) + (6*FU * car.trickcount), car.scale)
+		)
+		car.pogospring = 0
+		moving = 0
+		reversing = 0
+	end
+	*/
+	
+	if car.tricked
+		moving = 0
+		reversing = 0
+	end
+	
 	do
 		movepush = kart3dmovement(p,me,car,data,moving,reversing)
-		/*
-		if takis.inWater
-			movepush = $*4/5
-		end
-		*/
-		if not car.grounded
-			movepush = $/8
+		
+		local dest_angle = car.angle
+		local dest_frac = FU/20
+		if (not car.grounded
+		and not P_IsObjectOnGround(car))
+		and not car.pogospring
+			movepush = $/5
+			
+			--air control
 			if GetCarSpeed(car) > car.maxspeed
+			and not car.inpain
+				--move in our direction instead
+				local speed = FixedMul(GetCarSpeed(car), car.scale)
+				local newang = car.momentumease
+				
+				car.momx = P_ReturnThrustX(nil, newang, speed)
+				car.momy = P_ReturnThrustY(nil, newang, speed)
 				movepush = 0
+			else
+				dest_angle = TakisMomAngle(car)
+				dest_frac = FU*3/4
 			end
+		else
+			dest_angle = TakisMomAngle(car)
+			dest_frac = FU
+			if car.pogospring
+				dest_angle = car.angle
+				dest_frac = FU*3/4
+			end
+		end
+		car.momentumease = $ + FixedMul(dest_angle - $, dest_frac)
+		
+		if (car.movefactor ~= FU)
+			movepush = FixedMul($, car.movefactor)
 		end
 	end
 	
 	car.braking = false
 	if reversing
+	and not car.inpain
 		if TakisAngleSpeed(car)/car.scale > 5
 			if car.grounded
 				brakegfx(p,car)
-				if not S_SoundPlaying(car,sfx_takskd)
-					S_StartSound(car,sfx_takskd)
+				if (leveltime % 4 == 0)
+					S_StartSound(car,sfx_s3k67)
+					S_StartSound(car,sfx_kartsc)
 				end
 			end
 			if car.drift == 0
-				car.accel = $*185/200
-				car.momx,car.momy = $1*185/200,$2*185/200
+				local mul = tofixed("0.99")
+				
+				car.momx,car.momy = FixedMul($1,mul),FixedMul($2, mul)
 			end
 			movepush = 0
 			car.braking = true
-		else
-			S_StopSoundByID(car,sfx_takskd)
 		end
 	else
-		S_StopSoundByID(car,sfx_takskd)
+		S_StopSoundByID(car,sfx_s3k67)
 	end
 	
 	if car.grounded
+		car.tricked = false
+		if car.tricklasting
+			car.tricklasting = $ - 1
+		else
+			car.trickcount = 0
+		end
+		
 		if car.drift ~= 0
-			local outsideangle = (AngleFixed(ANGLE_45)/9)*car.drift
+			local outsideangle = (37*FU / 5)*car.drift
 			
 			--you still slip even with inside drift!
 			if me.movefactor ~= FU
@@ -3034,50 +3828,68 @@ local function dokartacceleration(p,me,car,data,moving,reversing)
 					spawntiredust(p,me,car)
 				end
 			end
-			movepush = FixedDiv($,(car.offroad*3/4)+FU)
+			movepush = FixedDiv($,(car.offroad/4)+FU)
+		elseif car.wipeout
+			if not (leveltime % 6)
+				S_StartSound(car,sfx_cdfm70)
+			end
+			if not (leveltime % 2)
+				spawntiredust(p,me,car)
+			end
+			car.wipeout = $-1
 		end
 		
 		/*
-		if takis.inWater
-			local steer = p.cmd.sidemove
-			do 
-				if car.drift == 0
-					steer = $*9/5
-				end
-				
-				local minspeed = 11*car.scale
-				local baseline = INT32_MAX
-				baseline = getkartstats(car,1,car.stats[1])*2/3
-				
-				local strafe = max(0,FixedDiv(max(FixedMul(GetCarSpeed(car),car.scale),minspeed) - minspeed, baseline - minspeed))
-				steer = FixedMul($,8*strafe)
-			end
-			local adjust = 0
-			
-			if steer
-				local maxadjust = ANG10/4
-				
-				adjust = steer/4
-				
-				adjust = clamp(-maxadjust,$,maxadjust)
-				moveangle = $ + FixedAngle(adjust*FU/5)
-				
-			end
-			
-		end
-		*/
-		
 		if me.movefactor ~= FU
 			movepush = FixedMul($,me.movefactor)
 		end
+		*/
 		--movepush = FixedMul($,FixedMul(me.friction,me.movefactor))
 		
+	end
+	
+	--handle pogospring
+	if car.pogospring
+		local minspeed,maxspeed = unpack(car.pogospeeds)
+		local angle = car.angle --TakisMomAngle(car)
+		
+		if (car.pogospring == 2)
+			movepush = 0
+		else
+			movepush = $/5
+		end
+		minspeed,maxspeed = FixedMul($1,MAPSCALE),FixedMul($2,MAPSCALE)
+		
+		if GetCarSpeed(car) > maxspeed
+		and (car.pogospring == 2)
+			car.momx = P_ReturnThrustX(nil,angle,maxspeed)
+			car.momy = P_ReturnThrustY(nil,angle,maxspeed)
+		elseif GetCarSpeed(car) < minspeed
+			car.momx = P_ReturnThrustX(nil,angle,minspeed)
+			car.momy = P_ReturnThrustY(nil,angle,minspeed)
+		--we're free to move
+		else
+			local myspeed = FixedMul(GetCarSpeed(car), car.scale)
+			if car.pogospring == 2
+				myspeed = maxspeed
+			end
+			angle = car.momentumease
+			
+			car.momx = P_ReturnThrustX(nil,angle,myspeed)
+			car.momy = P_ReturnThrustY(nil,angle,myspeed)
+		end
+		car.momz = $ + me.scale*P_MobjFlip(me)
+		
+		me.pitch,me.roll = 0,0
+	else
+		car.pogospeeds = {0,0}
 	end
 	car.accel = ease.outquad(FU/4,$,FixedDiv(abs(movepush),car.scale)*7/5)
 	if car.accel/FU < 0
 		car.accel = 0
 	end
 	
+	/*
 	if car.standingsec.friction > car.friction
 		car.friction = car.standingsec.friction
 	else
@@ -3085,13 +3897,14 @@ local function dokartacceleration(p,me,car,data,moving,reversing)
 			car.friction = ORIG_FRICTION + (FU/130)
 		end
 	end
-	car.movefactor = me.movefactor
+	*/
+	
 	if movepush
 		P_Thrust(car,moveangle,movepush)
 	end
 	
 	if not car.grounded
-		local speedcap = 50*MAPSCALE
+		local speedcap = 70*MAPSCALE
 		local speed = FixedMul(GetCarSpeed(car),car.scale)
 		
 		if speed > speedcap
@@ -3133,6 +3946,8 @@ addHook("MobjMoveCollide",function(car,mo)
 			
 			S_StartSound(car,sfx_s3k49)
 		end
+	elseif (mo.flags & (MF_MONITOR|MF_GRENADEBOUNCE) == MF_MONITOR)
+		return false
 	/*
 	elseif (mo.type == MT_BIGGRABCHAIN)
 	or (mo.type == MT_SMALLGRABCHAIN)
@@ -3144,7 +3959,7 @@ addHook("MobjMoveCollide",function(car,mo)
 end,MT_TAKIS_KART_HELPER)
 
 local function getmobjweight(mo,against)
-	local weight = mo.kartweight or 5*FU
+	local weight = mo.kartweight or 15*FU
 	
 	if mo.player and mo.player.valid
 		local p = mo.player
@@ -3152,12 +3967,14 @@ local function getmobjweight(mo,against)
 		if (against.player and not (against.tracer.spinouttype) and mo.tracer.car.spinouttype)
 			weight = 0
 		else
-			local normalspeed = TakisKart_KarterData[mo.skin].basenormalspeed*FU
-			weight = (mo.tracer.stats[2])*FU
+			local normalspeed
 			
 			if not p.inkart
 				normalspeed = p.normalspeed
-				weight = 5*FU
+				weight = 15*FU
+			else
+				normalspeed = TakisKart_KarterData[mo.skin].basenormalspeed*FU
+				weight = (mo.tracer.stats[2])*FU			
 			end
 			
 			if (p.takistable.accspeed > normalspeed)
@@ -3169,278 +3986,14 @@ local function getmobjweight(mo,against)
 	return weight
 end
 
-rawset(_G,"K_KartBouncing",function(carmode,car,thing)
-	if thing.flags & (MF_PUSHABLE)
-	and not thing.allowbumps
-		return
-	end
-	
-	local p,me,takis
-	local justbumped = car.justbumped
-	if carmode
-		me = car.target
-		p = me.player
-		takis = p.takistable
-	else
-		me = car
-		if (me.player and me.player.valid)
-			p = me.player
-			takis = p.takistable
-			justbumped = takis.justbumped
-		else
-			justbumped = car.justbumped
-		end
-	end
-	
-	local momdifx,momdify = 0,0
-	local distx,disty = 0,0
-	local dot,force = 0,0
-	local mass1,mass2 = 0,0
-	
-	if carmode
-		do
-			if (p.powers[pw_flashing] and p.powers[pw_flashing] < flashingtics)
-				if (p.powers[pw_flashing] < flashingtics-1)
-					p.powers[pw_flashing] = flashingtics-1
-				end
-			end
-			
-			local p = thing.player
-			if (p and p.valid)
-				
-				--dont bump with these people
-				if (p.exiting)
-				or (p.quittime)
-				or (thing.invuln and car.invuln)
-					return
-				end
-				
-				if (p.powers[pw_flashing] and p.powers[pw_flashing] < flashingtics)
-					if (p.powers[pw_flashing] < flashingtics-1)
-						p.powers[pw_flashing] = flashingtics-1
-					end
-				end
-			end
-		end
-	end
-	
-	if (justbumped)
-		if carmode
-			car.justbumped = 8
-		else
-			if takis
-				takis.justbumped = 8
-			else
-				car.justbumped = 8
-			end
-		end
-		--return
-	end
-	
-	if (thing.justbumped)
-		thing.justbumped = 8
-	end
-	
-	mass1 = getmobjweight(me,thing)
-	mass2 = getmobjweight(thing,me)
-	
-	momdifx = car.momx - thing.momx
-	momdify = car.momy - thing.momy
-	
-	distx = (car.x + thing.momx*3) - (thing.x + car.momx*3)
-	disty = (car.y + thing.momy*3) - (thing.y + car.momy*3)
-	
-	if (distx == 0 and disty == 0)
-		return
-	end
-	
-	do
-		local dist = P_AproxDistance(distx,disty)
-		local nx = FixedDiv(distx,dist)
-		local ny = FixedDiv(disty,dist)
-		
-		dist = max($,1)
-		distx = FixedMul(car.radius + thing.radius, nx)
-		disty = FixedMul(car.radius + thing.radius, ny)
-	end
-	
-	if R_PointToDist2(0,0,momdifx,momdify) < 25*FU
-		local mfl = R_PointToDist2(0,0,momdifx,momdify)
-		local nx = FixedDiv(momdifx,mfl)
-		local ny = FixedDiv(momdify,mfl)
-		momdifx = FixedMul(25*FU,nx)
-		momdify = FixedMul(25*FU,ny)
-	end
-	
-	dot = FixedMul(momdifx,distx) + FixedMul(momdify, disty)
-	
-	if dot >= 0 then return end
-	
-	force = FixedDiv(dot, FixedMul(distx,distx) + FixedMul(disty,disty))
-	
-	do
-		local newz = car.momz
-		if mass2 > 0
-			car.momz = -$ - thing.momz
-		end
-		if mass1 > 0
-			thing.momz = -$ + newz
-		end
-	end
-	
-	if (mass2 > 0)
-		car.momx = $ - FixedMul(FixedMul(FixedDiv(2*mass2, mass1 + mass2), force), distx)
-		car.momy = $ - FixedMul(FixedMul(FixedDiv(2*mass2, mass1 + mass2), force), disty)
-		if carmode
-			--car.accel = $/5
-		end
-	end
-	
-	if (mass1 > 0)
-	and (thing.iskart or thing.allowbumps)
-		thing.momx = $ - FixedMul(FixedMul(FixedDiv(2*mass1, mass1 + mass2), force), -distx)
-		thing.momy = $ - FixedMul(FixedMul(FixedDiv(2*mass1, mass1 + mass2), force), -disty)
-	end
-	
-	local nobump = false
-	
-	--TODO: fix for nonkarts
-	if thing.iskart
-		if car.invuln
-		and not thing.invuln
-			TakisKart_DoSpinout(thing.target.player,car,SPINOUT_BIGTUMBLE)
-			nobump = true
-		--idiot
-		elseif thing.invuln
-		and not car.invuln
-		and car.iskart
-			TakisKart_DoSpinout(car.target.player,thing,SPINOUT_BIGTUMBLE)
-		end
-	end
-	
-	--stumble
-	if (car.scale > thing.scale + (MAPSCALE/8))
-	and thing.iskart
-		TakisKart_DoSpinout(thing.target.player,car,SPINOUT_STUMBLE)
-	elseif (thing.scale > car.scale + (MAPSCALE/8))
-	and car.iskart
-		TakisKart_DoSpinout(car.target.player,thing,SPINOUT_STUMBLE)
-	end
-	
-	if carmode
-		car.justbumped = 8
-	else
-		if takis
-			takis.justbumped = 8
-		else
-			car.justbumped = 8
-		end
-	end
-	
-	if thing.iskart
-		thing.justbumped = 8
-	end
-	
-	if nobump
-		return true
-	end
-	
-
-end)
-
-rawset(_G,"P_BouncePlayerMove",function(p,me,car,carmode)
-	local justbumped
-	if not carmode
-		car = me
-		justbumped = ((p and p.valid) and p.takistable.justbumped or (car.justbumped or 0))
-	else
-		justbumped = car.justbumped
-	end
-	
-	local leadx,leady
-	local trailx,traily
-	local mmomx,mmomy = 0,0
-	local oldmomx,oldmomy = car.momx,car.momy
-	local tmxmove,tmymove
-	
-	local cmomx,cmomy = 0,0
-	if (p and p.valid)
-		cmomx = p.cmomx
-		cmomy = p.cmomy
-	end
-	
-	mmomx,mmomy = car.momx - cmomx, car.momy - cmomy
-	
-	/*
-	if (car.momx > 0)
-		leadx = car.x + car.radius
-		trailx = car.x - car.radius
-	else
-		leadx = car.x - car.radius
-		trailx = car.x + car.radius
-	end
-	if (car.momy > 0)
-		leady = car.y + car.radius
-		traily = car.y - car.radius
-	else
-		leady = car.y - car.radius
-		traily = car.y + car.radius
-	end
-	*/
-	
-	--???? unexposed bullshit
-	
-	if justbumped >= 7
-		tmxmove = mmomx
-		tmymove = mmomy
-	else
-		tmxmove = FixedMul(mmomx, (FU - (FU>>2) - (FU>>3)))
-		tmymove = FixedMul(mmomy, (FU - (FU>>2) - (FU>>3)))
-	end
-	
-	if not carmode
-		if (p and p.valid)
-			p.takistable.justbumped = 8
-		else
-			car.justbumped = 8
-		end
-	else
-		car.justbumped = 8
-	end
-	
-	--this fucking SUCKS!!!!
-	if FixedHypot(tmxmove,tmymove) < 15*car.scale
-	and false
-		--local angle = R_PointToAngle2(0,0,tmxmove,tmymove)
-		
-		--if abs(tmxmove) < 10*FU
-		do
-			local sign = (tmxmove > 1) and 1 or -1
-			tmxmove = 15*car.scale*sign
-		end
-		--if abs(tmymove) < 10*FU
-		do
-			local sign = (tmymove > 1) and 1 or -1
-			tmymove = 15*car.scale*sign
-		end
-	end
-	
-	tmxmove,tmymove = -$1, -$2
-	car.momx,car.momy = tmxmove,tmymove
-	if (p and p.valid)
-		p.cmomx,p.cmomy = tmxmove,tmymove
-	end
-	
-	if not P_TryMove(car, car.x + tmxmove, car.y + tmymove, true)
-		P_TryMove(car, car.x - oldmomx, car.y - oldmomy, true)
-	end
-end)
-
 rawset(_G,"GenericKartBump",function(car,thing,line)
 	if ((thing) and (thing.valid)) or ((line) and (line.valid))
 		local oldangle = car.angle
 		if thing and thing.valid
 			
+			if (thing.flags & MF_MONITOR)-- and thing.health)
+				return false
+			end
 			K_KartBouncing(false,car,thing)
 			
 		elseif line and line.valid
@@ -3488,7 +4041,7 @@ rawset(_G,"GenericKartBump",function(car,thing,line)
 			
 			if dstepup then return end
 			
-			P_BouncePlayerMove(nil,car,car,false)
+			P_BouncePlayerMove(nil,car,car,false, line)
 			
 		end
 		
@@ -3529,6 +4082,7 @@ addHook("MobjMoveBlocked",function(car,thing,line)
 			end
 			
 			--if (leveltime < TR)
+			/*
 			local blockdist = car.radius + thing.radius
 			if not ((abs(car.x - thing.x) > blockdist)
 			or (abs(car.y - thing.y) > blockdist))
@@ -3537,6 +4091,7 @@ addHook("MobjMoveBlocked",function(car,thing,line)
 				thing.bumpinginside = 5
 				return true
 			end
+			*/
 			
 			K_KartBouncing(true,car,thing)
 						
@@ -3760,7 +4315,7 @@ addHook("MobjMoveBlocked",function(car,thing,line)
 			--if GetCarSpeed(car) < 7*FU then return end
 			--if car.stairjank >= 15 then return end
 			
-			P_BouncePlayerMove(p,me,car,true)
+			P_BouncePlayerMove(p,me,car,true, line)
 			
 			/*
 			me.DJSHKSJLDHFDSKLH = true
@@ -3812,6 +4367,7 @@ addHook("MobjMoveBlocked",function(car,thing,line)
 		S_StartSound(car,sfx_s3k49)
 		P_MoveOrigin(me,car.x,car.y,car.z)
 		
+		car.pogospring = 0
 		return true
 	end
 end,MT_TAKIS_KART_HELPER)
@@ -3841,6 +4397,8 @@ local function carinit(car,me,data)
 	car.driftangle = 0
 	car.driftedout = false
 	car.driftdiff = 0
+	car.drifthopmomz = 0
+	car.drifthopoff = 0
 	car.momt = 0
 	car.turning = false
 	car.accel = 0
@@ -3876,6 +4434,7 @@ local function carinit(car,me,data)
 	car.grounded = false
 	car.ctrcar = ctrdrift
 	car.pogospring = 0
+	car.pogocooldown = 0
 	car.driftboostcolor = 0
 	car.exiting = 0
 	car.waterignore = 0
@@ -3889,14 +4448,27 @@ local function carinit(car,me,data)
 	car.fakemovefactor = FU
 	car.sliptide = 0
 	car.sliptidetilt = 0
+	car.sliptidetime = 0
 	car.forceaccel = 0
 	car.driftrelease = 0
 	car.animstate = 0
+	car.accelboost = 0
+	car.wipeout = 0
+	car.rmomz = 0
+	car.spinouttime = 0
+	car.momentumease = car.angle
+	car.driftspeedlose = 0
+	car.driftspeedgain = 0
+	car.slidetime = 0
+	car.outrun = 0
+	car.tricked = false
+	car.trickcount = 0
+	car.tricklasting = 0
 	
 	--carinit end
 end
 
-addHook("MobjThinker",function(car)
+rawset(_G, "TakisKart_Thinker",function(car)
 	if not (car and car.valid) then return end
 	if not (car.target and car.target.valid)
 		P_RemoveMobj(car)
@@ -3942,24 +4514,24 @@ addHook("MobjThinker",function(car)
 				newkart.paidfor = true
 				me.state = S_PLAY_STND
 				P_MovePlayer(p)
+				car.donotspawngibs = true
 				P_RemoveMobj(car)
 				return
 			end
 		else
 			if not takis.deathfunny
-				local ki = P_SpawnMobjFromMobj(me,0,0,0,MT_TAKIS_BROLYKI)
-				ki.tracer = me
-				ki.color = me.color
-				ki.tics = $/2
-				ki.threshold = ki.tics
-				ki.scalemul = FU/2
-				local leftover = P_SpawnMobjFromMobj(me,0,0,me.height*2,MT_TAKIS_KART_LEFTOVER)
-				P_SetObjectMomZ(leftover,60*FU)
-				leftover.angle = me.angle
-				leftover.color = p.skincolor
-				leftover.destscale = me.scale*3/2
-				P_SetScale(leftover,leftover.destscale)
+				ExplodeKart(p,me, true)
+				car.donotspawngibs = true
+				P_RemoveMobj(car)
+				return
 			else
+				if takis.noFancyDeaths
+					ExplodeKart(p,me, true)
+					car.donotspawngibs = true
+					P_RemoveMobj(car)
+					return
+				end
+				car.donotspawngibs = true
 				P_RemoveMobj(car)
 				return
 			end
@@ -3971,7 +4543,8 @@ addHook("MobjThinker",function(car)
 			nil,
 			15,20
 		)
-		P_KillMobj(car)
+		car.donotspawngibs = true
+		P_RemoveMobj(car)
 		/*
 		if p.powers[pw_carry] == CR_TAKISKART
 			p.powers[pw_carry] = 0
@@ -3987,6 +4560,7 @@ addHook("MobjThinker",function(car)
 		return true
 	end
 	
+	car.color = p.skincolor
 	car.flags = $|MF_SOLID
 	if (me.flags & MF_NOCLIP)
 		car.flags = $|MF_NOCLIP
@@ -4012,7 +4586,7 @@ addHook("MobjThinker",function(car)
 	car.gear = gamegear
 	
 	if p.powers[pw_carry] ~= CR_ZOOMTUBE
-		car.mylastz = me.floorz
+		car.mylastz = car.z
 	end
 	
 	if p.powers[pw_carry] == CR_DUSTDEVIL
@@ -4056,31 +4630,12 @@ addHook("MobjThinker",function(car)
 			*/
 		end
 		if p.powers[pw_carry] == CR_ZOOMTUBE
-			local angle = TakisMomAngle(me,p.drawangle) - ANGLE_180
+			local angle = TakisMomAngle(me,p.drawangle)
+			local mang = R_PointToAngle2(0,0, FixedHypot(me.momx, me.momy), me.momz)
+			mang = InvAngle($)
 			
-			local momz = R_PointToAngle2(0, me.z,
-				R_PointToDist2(0,0,me.momx,me.momy),
-				me.z + me.momz
-			)
-			
-			if me.z > car.mylastz
-			and me.momz <= me.scale
-				angle = $ + ANGLE_180
-				momz = -$
-			end
-			
-			P_SpawnMobjFromMobj(me,
-				P_ReturnThrustX(nil,angle,100*FU),
-				P_ReturnThrustY(nil,angle,100*FU),
-				0,
-				MT_THOK
-			)
-			
-			do
-				me.pitch = FixedMul(momz*2,cos(angle))
-				me.roll = FixedMul(momz*2,sin(angle))
-			end
-			
+			me.roll = FixedMul(mang, sin(angle))
+			me.pitch = FixedMul(mang, cos(angle))
 			me.rollangle = 0
 		end
 		
@@ -4101,9 +4656,9 @@ addHook("MobjThinker",function(car)
 	
 	if takis.tossflag == 1
 		p.jumpaccel = not $
-		CONS_Printf(p,p.jumpaccel and
+		CONS_Printf(p,(p.jumpaccel and
 			"\x82Hold JUMP to accelerate your kart." or
-			"\x82Hold FORWARD to accelerate your kart."
+			"\x82Hold FORWARD to accelerate your kart.") .. " (Tossflag pressed)"
 		)
 		S_StartSound(nil,sfx_s268,p)
 	end
@@ -4122,7 +4677,7 @@ addHook("MobjThinker",function(car)
 	p.kartingtime = $+1 or 0
 	p.dashmode = 0
 	car.scale = me.scale
-	takis.transfo = 0|(takis.transfo & TRANSFO_SHOTGUN)
+	takis.transfo = $ &~(TRANSFO_PANCAKE|TRANSFO_BALL)
 	if takis.use
 	or (p["ze2_info"] and p["ze2_info"].isSprinting)
 		p.cmd.buttons = $|BT_USE
@@ -4166,29 +4721,35 @@ addHook("MobjThinker",function(car)
 	local floorpic = me.subsector.sector.floorpic
 	car.standingsec = me.subsector.sector
 	for rover in me.subsector.sector.ffloors()
-		local floorz = P_MobjFlip(me) == 1 and me.floorz or me.ceilingz
-		local foftop = P_MobjFlip(me) == 1 and rover.topheight or rover.bottomheight
-		local fofslope = P_MobjFlip(me) == 1 and rover.t_slope or rover.b_slope
+		if not (rover.flags & FOF_EXISTS) then continue end
 		
-		if (fofslope and fofslope.valid)
-			foftop = P_GetZAt(fofslope,me.x,me.y)
+		local flip = me.eflags & MFE_VERTICALFLIP
+		local topheight = rover.topheight
+		local bottomheight = rover.bottomheight
+		if (rover.t_slope and rover.t_slope.valid)
+			topheight = P_GetZAt(rover.t_slope, me.x,me.y)
+		end
+		if (rover.b_slope and rover.b_slope.valid)
+			bottomheight = P_GetZAt(rover.b_slope, me.x,me.y)
 		end
 		
-		if P_IsObjectOnGround(me)
-		and (floorz == foftop
-		--extra leeway for sloped fofs
-		or (fofslope and fofslope.valid) and abs(abs(floorz) - abs(foftop)) <= 20*me.scale) 
-		and (rover.flags & FOF_SOLID)
-			floorpic = P_MobjFlip(me) == 1 and rover.toppic or rover.bottompic
+		local fof_height = topheight - bottomheight
+		--?
+		--if abs(fof_height - me.z) > (me.height + 3*me.scale) then continue end
+		
+		if (rover.flags & (FOF_SOLID|FOF_BLOCKOTHERS|FOF_BLOCKPLAYER))
 			car.standingsec = rover.sector
+			floorpic = flip and rover.bottompic or rover.toppic
 		end
 		
 		if not canwaterrun
+		and (rover.flags & FOF_SWIMMABLE)
 			canwaterrun = P_CanRunOnWater(p,rover) and (me.eflags & (MFE_TOUCHWATER|MFE_UNDERWATER))
+			if canwaterrun
+				break
+			end
 		end
 	end
-	
-	if car.waterignore then car.waterignore = $-1 end
 	
 	if takis.jump == 1
 	and canwaterrun
@@ -4204,6 +4765,7 @@ addHook("MobjThinker",function(car)
 	and car.waterignore
 		car.grounded = false
 	end
+	if car.waterignore then car.waterignore = $-1 end
 	
 	car.waterrunning = canwaterrun and P_IsObjectOnGround(me)
 	
@@ -4212,16 +4774,22 @@ addHook("MobjThinker",function(car)
 		if (car.momz*P_MobjFlip(car))/car.scale < 0
 		and FixedMul(GetCarSpeed(car),car.scale)/3 >= abs(car.momz)
 		and (me.eflags & (MFE_TOUCHWATER|MFE_UNDERWATER) == (MFE_TOUCHWATER|MFE_UNDERWATER))
-		and (takis.accspeed >= 15*FU)
+		and (takis.accspeed >= 20*FU)
 			car.momz = -($*9/10)
-			car.momx,car.momy = $1*3/5,$2*3/5
+			car.momx,car.momy = $1*3/5, $2*3/5
 		end
 		car.flags = $ &~MF_NOGRAVITY
 	else
 		if P_IsObjectOnGround(me)
 		and not P_IsObjectOnGround(car)
-			car.momx,car.momy = FixedMul($1,me.friction),FixedMul($2,me.friction)
+		and (car.momz <= 0)
+			--a litle less friction on water
+			local friction = ORIG_FRICTION + (FU/50)
+			car.momx,car.momy = FixedMul($1,friction),FixedMul($2,friction)
 			car.momz = 0
+			car.friction = friction
+			
+			car.z = me.watertop
 			car.flags = $|MF_NOGRAVITY
 			car.grounded = true
 		end
@@ -4234,173 +4802,6 @@ addHook("MobjThinker",function(car)
 	else
 		if car.gooptime then car.gooptime = $-1 end
 	end
-	
-	local noslopereset = false
-	if car.slopetransfer
-	--make sure we're "on" a wall
-	and not P_IsObjectOnGround(car)
-	--and that youre "sticking" onto it (running into it)
-	and car.wallstick
-		car.grounded = true
-		noslopereset = true
-		car.momx,car.momy = FixedMul($1,me.friction),FixedMul($2,me.friction)
-	end
-	
-	local wallstickingang = nil
-	if car.wallline and car.wallline.valid
-		car.stickingtime = $+1
-		dprint("HANDLE STICK")
-		
-		local wallline = car.wallline
-		local v1,v2 = wallline.v1,wallline.v2
-		
-		local whichside = P_PointOnLineSide(car.x,car.y,wallline)
-		
-		local lineang = R_PointToAngle2(v1.x,v1.y, v2.x,v2.y)
-		local stickang = lineang
-		if whichside
-			lineang = $+ANGLE_180
-		end
-		
-		wallstickingang = lineang
-		local lx,ly = P_ClosestPointOnLine(car.x,car.y,wallline)
-		local dist = R_PointToDist2(car.x,car.y,lx,ly)
-		if false --do
-			local lineleng = R_PointToDist2(v1.x,v1.y, v2.x,v2.y)
-			local firstvleng = R_PointToDist2(v1.x,v1.y, lx,ly)
-			local secondvleng = R_PointToDist2(v2.x,v2.y, lx,ly)
-			
-			if firstvleng > lineleng
-				lx,ly = v2.x,v2.y
-			end
-			if secondvleng > lineleng
-				lx,ly = v1.x,v1.y
-			end
-		
-		end
-		
-		P_SpawnMobj(lx,ly,car.z,MT_THOK)
-		P_SpawnMobj(
-			v1.x,
-			v1.y,
-			car.z,MT_THOK
-		)
-		P_SpawnMobj(
-			v2.x,
-			v2.y,
-			car.z,MT_THOK
-		)
-		
-		--only stick if we're within the lines' verticies
-		do
-			local lineleng = R_PointToDist2(v1.x,v1.y,v2.x,v2.y)
-			local firstvleng = R_PointToDist2(v1.x,v1.y,car.x,car.y)
-			local secondvleng = R_PointToDist2(v2.x,v2.y,car.x,car.y)
-			local angleto = R_PointToAngle2(car.x,car.y,lx,ly)
-			
-			if (firstvleng < lineleng + car.radius*2)
-			and (secondvleng < lineleng + car.radius*2)
-			or true
-			and car.stickingtime < 5
-				P_Thrust(car,
-					angleto,
-					5*car.scale
-				)
-				P_XYMovement(car)
-			end
-			
-			takis.accspeed = abs(FixedHypot(FixedHypot(me.momx,me.momy) - car.radius/2,me.momz))
-			takis.accspeed = FixedDiv($,me.scale)
-		end
-		
-		--uncomment for antigrav
-		if true
-			car.flags = $|MF_NOGRAVITY
-			car.momz = $*9/10
-			if abs(car.momz) < FU/32
-				car.momz = 0
-			end
-		end
-		
-		--stay close to the wall
-		if dist <= car.radius*3/2
-		and not P_IsObjectOnGround(car)
-			local flip = P_MobjFlip(car)
-			me.pitch = FixedAngle(FixedMul(-90*FU*flip,cos(lineang+ANGLE_90)))
-			me.roll = FixedAngle(FixedMul(-90*FU*flip,sin(lineang+ANGLE_90)))
-		end
-		car.wallstick = TR/4
-		
-		local aboveline = false
-		do
-			local frontsec = wallline.frontsector
-			local backsec = wallline.backsector
-			local nextsector = nil
-			
-			if frontsec ~= nil
-			and frontsec ~= car.subsector.sector
-				nextsector = frontsec
-				dprint("FRONTSEC")
-			elseif backsec ~= nil
-			and backsec ~= car.subsector.sector
-				nextsector = backsec
-				dprint("BACKSECK")
-			end
-			
-			if nextsector and nextsector.valid
-			and (GetActorZ(car,me,1) > nextsector.floorheight)
-				dprint("ABOVE")
-				if car.wallunstick > 2
-					aboveline = true
-					P_Thrust(car,
-						R_PointToAngle2(car.x,car.y,lx,ly),
-						car.radius/2
-					)
-				end
-				car.wallunstick = $+1
-			else
-				car.wallunstick = 0
-			end
-		end
-		aboveline = false
-		
-		/*
-		if P_IsObjectOnGround(car)
-		or car.standingslope
-		or aboveline
-			car.wallstick = 0
-			car.wallline = nil
-			car.wallcooldown = 5
-			if not aboveline
-				dprint("THRUSTBACK")
-				P_Thrust(car,
-					R_PointToAngle2(car.x,car.y,lx,ly),
-					-car.radius*3/2
-				)
-			else
-				me.pitch,me.roll = 0,0
-			end
-			if car.standingslope
-				P_SetObjectMomZ(car,5*FU)
-			end
-			
-		end
-		*/
-	end
-	
-	if car.wallstick
-		car.wallstick = $-1
-		if car.wallstick == 0
-			car.wallcooldown = 5
-		end
-	else
-		car.wallunstick = 0
-		car.slopetransfer = false
-		car.wallline = nil
-		car.stickingtime = 0
-	end
-	
-	if car.wallcooldown then car.wallcooldown = $-1 end
 	
 	if P_MobjFlip(me) == -1
 		car.flags2 = $|MF2_OBJECTFLIP
@@ -4446,7 +4847,9 @@ addHook("MobjThinker",function(car)
 	local grounded = car.grounded
 	
 	if grounded
-		takis.coyote = 8+(p.cmd.latency)
+		takis.coyote = 12+(p.cmd.latency)
+	else
+		takis.coyote = max($ - 1, 0)
 	end
 	
 	if cmd.forwardmove == 0
@@ -4476,7 +4879,7 @@ addHook("MobjThinker",function(car)
 	local maxspeed = car.maxspeed
 	local accel = GetAccelStat(p,2,data.stats[2]) --+ (FixedDiv(FixedHypot(car.momx,car.momy),car.scale)>>FRACBITS)*GetAccelStat(p,2,data.stats[1]) --p.accelstart + (basenormalspeed)*p.acceleration
 	local slow = FU
-	local accelspeedboost = basemaxspeed/2
+	local accelspeedboost = basemaxspeed/4
 	accel = ($*FU)/255
 	
 	if (car.bikemode)
@@ -4533,10 +4936,12 @@ addHook("MobjThinker",function(car)
 			p.spheres = rings
 		end
 	end
+	/*
 	if takis.inWater
 		car.basemaxspeed = $*3/4
 		accel = $*3/4
 	end
+	*/
 	car.basemaxspeed = FixedMul($,TakisKart_GetGearMul())
 	
 	if car.accel ~= 0
@@ -4575,11 +4980,11 @@ addHook("MobjThinker",function(car)
 	car.reversing = min(cmd.forwardmove,0)
 	if extrastuff
 	and (spaceaccel or p.jumpaccel)
-	and not p.bot
+	and not (p.bot or p.ai)
 	and not car.inpain
 	--and not (p.exiting)
 		car.moving = min(takis.kart.jump,50)
-		car.reversing = ((takis.kart.jump) and (cmd.forwardmove <= -CMD_DEADZONE*3/2)) and 50 or 0
+		car.reversing = ((takis.kart.jump) and (cmd.forwardmove <= -CMD_DEADZONE*3/2)) and -50 or 0
 	end
 	if p.exiting
 		if car.exiting == 1
@@ -4732,33 +5137,46 @@ addHook("MobjThinker",function(car)
 						ring.state = S_SOAPYWINDRINGLOL
 					end
 				end
-				if (leveltime % 6 == 0)
-				and grounded
-					local ring = P_SpawnMobjFromMobj(me,
-						0,0,0, -- (takis.gravflip == -1 and me.height or 0),
-						MT_THOK --MT_WINDRINGLOL
-					)
-					if (ring and ring.valid)
+				
+				do
+					if not (car.ebrake_effect and car.ebrake_effect.valid)
+						local ring = P_SpawnMobjFromMobj(me,
+							0,0,0, -- (takis.gravflip == -1 and me.height or 0),
+							MT_THOK --MT_WINDRINGLOL
+						)
 						ring.flags = $ &~MF_NOCLIPHEIGHT
-						ring.renderflags = RF_FLOORSPRITE|RF_NOSPLATBILLBOARD|RF_OBJECTSLOPESPLAT|RF_SLOPESPLAT
-						if (car.standingslope)
+						ring.renderflags = RF_FLOORSPRITE|RF_OBJECTSLOPESPLAT|RF_SLOPESPLAT
+						ring.fuse = -1
+						ring.state = S_TAKIS_EBRAKE
+						ring.tracer = car
+						car.ebrake_effect = ring
+					end
+					local ring = car.ebrake_effect
+					P_MoveOrigin(ring,
+						car.x + car.momx, car.y + car.momy, car.floorz
+					)
+					ring.alpha = (leveltime & 1) and FU*3/4 or FU
+					
+					local mul = FU*2
+					ring.spritexscale,ring.spriteyscale = mul,mul
+					
+					if (me.standingslope)
+						local sslope = me.standingslope
+						if not ring.floorspriteslope
 							P_CreateFloorSpriteSlope(ring)
-							/*
-							ring.floorspriteslope.zdelta = car.standingslope.zdelta
-							ring.floorspriteslope.zangle = car.standingslope.zangle
-							ring.floorspriteslope.xydirection = car.standingslope.xydirection
-							ring.floorspriteslope.o = car.standingslope.o
-							*/
 						end
-						ring.frame = $|FF_FULLBRIGHT
-						ring.startingtrans = 0
-						ring.fuse = 6
-						--ring.destscale = ring.scale*5/4
-						ring.colorized = true
-						ring.color = SKINCOLOR_WHITE
-						ring.blendmode = AST_ADD
-						ring.state = S_SOAPYWINDRINGLOL
-						--ring.z = car.floorz
+						local slope = ring.floorspriteslope
+						
+						slope.o = {
+							x = ring.x, --sslope.o.x,
+							y = ring.y, --sslope.o.y,
+							z = ring.z, --sslope.o.z
+						}
+						slope.xydirection = sslope.xydirection
+						slope.zdelta = sslope.zdelta
+						slope.zangle = sslope.zangle
+					else
+						P_RemoveFloorSpriteSlope(ring)
 					end
 				end
 				
@@ -4797,6 +5215,10 @@ addHook("MobjThinker",function(car)
 		if not (cmd.buttons & BT_CUSTOM1)
 			car.spindashrelease = false
 		end
+		
+		if (car.ebrake_effect and car.ebrake_effect.valid)
+			car.ebrake_effect.tracer = nil
+		end
 	end
 	
 	--i know this is a weird button combination, so give some leeway to 
@@ -4813,25 +5235,10 @@ addHook("MobjThinker",function(car)
 	
 	local moving = car.moving
 	local reversing = car.reversing
-	if car.inpain
-	or (p.textBoxInAction and not p.textBoxCanMove)
+	if (p.textBoxInAction and not p.textBoxCanMove)
 		moving,reversing = 0,0
 		butteredslope = false
 	end	
-	
-	/*
-	if (car.standingslope and car.standingslope.valid)
-		local ang = car.standingslope.xydirection
-		local th = P_SpawnMobjFromMobj(me,
-			P_ReturnThrustX(nil, ang, 25*me.scale),
-			P_ReturnThrustY(nil, ang, 25*me.scale),
-			me.height/2,
-			MT_THOK
-		)
-		th.angle = ang
-		th.renderflags = RF_PAPERSPRITE
-	end
-	*/
 	
 	if p.powers[pw_sneakers]
 	and false
@@ -4842,6 +5249,9 @@ addHook("MobjThinker",function(car)
 	end
 	if (car.boostpanel)
 		car.handleboost = $+(7*FU/8)
+	end
+	if (car.pogospring)
+		car.handleboost = $+(7*FU/8)/2
 	end
 	
 	--turning
@@ -4865,6 +5275,9 @@ addHook("MobjThinker",function(car)
 			car.drift = $+turndir
 			car.driftangle = car.angle
 			p.drawangle = $ - ANGLE_45
+			
+			car.drifthopmomz = 4*FU
+			car.drifthopoff = 1
 		end
 		
 		if (max(GetCarSpeed(car,CS_ACCEL),GetCarSpeed(car)) >= FU/2)
@@ -4877,9 +5290,9 @@ addHook("MobjThinker",function(car)
 			end
 			sidemove = min($,FU)
 			local extraturn = (car.stats[2]/3)*FU*2
-			local baseturn = 45*FU
-			local driftturn = 50*FU --*TakisKart_GetGearMul()
-			local cdriftturn = -5*FU
+			local baseturn = 43*FU
+			local driftturn = 27*FU --*TakisKart_GetGearMul()
+			local cdriftturn = -20*FU
 			if car.insidedrift
 				baseturn = 47*FU
 				driftturn = 53*FU
@@ -4889,24 +5302,15 @@ addHook("MobjThinker",function(car)
 				driftturn = $*11/10
 			end
 			
-			if car.pogospring
-				--baseturn = $*3
-			end
-			
 			--drifting controls
 			if car.drift ~= 0
 			and grounded
 				local driftadd = 0
-				local mul = FU
-				if GetCarSpeed(car) > (car.basemaxspeed)*14/10
-					mul = FixedDiv(GetCarSpeed(car),(car.basemaxspeed)*14/10)
-				end
-				
 				car.turningtic = min($,3)
 				
 				--if we're drifting, then countersteer a bit
 				if turndir ~= driftdir
-				
+					
 					local dest = FixedMul(cdriftturn,sidemove)*driftdir
 					car.momt = ease.inexpo(FU,$,dest)
 					
@@ -4914,21 +5318,23 @@ addHook("MobjThinker",function(car)
 						driftadd = $ - FixedMul(7,sidemove)
 					end
 				else
-					if turndir == driftdir	
-					and car.maxspeed > car.basemaxspeed/2
-					and not car.ctrcar
-						--local sidemove = min(sidemove,FU)
-						car.maxspeed = $*198/201 --,FixedMul(FixedDiv(FU*198,FU*201)
-					end
+					local dest = FixedMul(driftturn+extraturn,sidemove) * turndir
+					car.momt = ease.outexpo(tofixed("0.86"),$,dest)
 					
-					local dest = FixedMul(FixedMul(driftturn+extraturn,sidemove),mul)*turndir
-					car.momt = ease.inexpo(FU,$,dest)
+					--only lose speed after a while
+					/*
+					if turndir == driftdir
+						--car.maxspeed = ease.linear(FU/40, $, car.basemaxspeed)
+						driftslowdown = abs(dest)/150
+					end
+					*/
 					
 					if not (car.offroad)
+						local mul = FU
 						if (p.powers[pw_shield] & SH_PROTECTELECTRIC)
 							mul = $*25/10
 						end
-						driftadd = $ + FixedMul(FixedMul(5,sidemove),mul)
+						driftadd = $ + FixedMul(FixedMul(3,sidemove),mul)
 					end
 				end
 				if (GetCarSpeed(car) >= 10*FU)
@@ -4991,12 +5397,13 @@ addHook("MobjThinker",function(car)
 	--
 	
 	--move
+	car.accelboost = 0
 	/*
 	if (takis.fire == 1
 	or (not (takis.fire % 3) and takis.fire))
 	and p.rings > 0
 	and not (car.inringslinger)
-		P_GivePlayerRings(p,-1)
+		P_GivePlayerRings(p,-2)
 		local me = p.realmo
 		local ring = P_SpawnMobjFromMobj(me,me.momx,me.momy,me.momz,MT_RING)
 		local sfx = P_SpawnGhostMobj(ring)
@@ -5060,39 +5467,17 @@ addHook("MobjThinker",function(car)
 	
 	car.nooffroad = false
 	if car.driftboost 
-		if car.drift == 0
-		or true
-			car.basemaxspeed = $*3/2
-		else
-			car.maxspeed = data.basenormalspeed*FU
-			car.driftboost = $-1
-		end		
 		--accel = $*2
 		TakisDoWindLines(me,nil,TakisKart_DriftColor(car.driftboostcolor))
-		car.driftboost = $-1
 		
-		/*
-		if car.driftboost % 6 == 0
-			local ring = CreateWindRing(p,me)
-			ring.blendmode = AST_ADD
-			ring.color = TakisKart_DriftColor(car.driftboostcolor)
-			ring.spritexscale,ring.spriteyscale = $1*3/5,$2*3/5
-			P_MoveOrigin(ring,
-				me.x + P_ReturnThrustX(nil,p.drawangle,-me.radius - 6*me.scale),
-				me.y + P_ReturnThrustY(nil,p.drawangle,-me.radius - 6*me.scale),
-				ring.z
-			)
-			ring.angle = (car.angle + ((ANGLE_45/5)*car.drift)) + ANGLE_90
-			P_Thrust(ring,ring.angle - ANGLE_90,-15*me.scale)
-			ring.momx = $+me.momx*3/4
-			ring.momy = $+me.momy*3/4
-			ring.momz = $+me.momz*3/4
+		--car.maxspeed = $*3/2
+		if car.drift == 0
+			car.accelboost = $ + FU*3/4
+		else
+			car.accelboost = $ + FU/4
 		end
-		*/
 		
-		if car.driftboost < 0
-			car.driftboost = 0
-		end
+		car.driftboost = max($-1, 0)
 	end
 	if car.speedpad
 		TakisDoWindLines(me)
@@ -5101,13 +5486,13 @@ addHook("MobjThinker",function(car)
 		--takis.slopeairtime = false
 	end
 	
-	
 	/*
 	if car.ringboost
 		if car.ringboost > 3*TR
 			car.ringboost = 3*TR
 		end
-		car.basemaxspeed = $*13/10
+		car.basemaxspeed = $ + accelspeedboost/2
+		car.accelboost = $ + FU/4
 		TakisDoWindLines(me,nil,SKINCOLOR_SUPERRUST4)
 		car.ringboost = $-1
 	end
@@ -5131,7 +5516,7 @@ addHook("MobjThinker",function(car)
 				me.colorized = false
 				color = nil
 			end
-			accel = $*2
+			car.accelboost = $ + FU/3
 			car.invuln = $+1 --p.powers[pw_invulnerability]
 		end
 		TakisDoWindLines(me,nil,color)
@@ -5147,6 +5532,7 @@ addHook("MobjThinker",function(car)
 	end
 	if (car.boostpanel)
 		car.basemaxspeed = $ + accelspeedboost
+		car.accelboost = $ + c
 		TakisDoWindLines(me)
 		car.boostpanel = $-1
 		car.nooffroad = true
@@ -5154,14 +5540,22 @@ addHook("MobjThinker",function(car)
 	updateoffroad(p,car)
 	
 	if extrastuff
+		
+		--boost panels / sneaker panels
 		if InSectorSpecial(me,true,4,6)
 		or car.linepanel
-		and car.boostpanelsec ~= car.subsector.sector
-			P_Thrust(car,car.angle,15*car.scale)
+		--and car.lastspecialsector ~= car.subsector.sector
+		--and car.boostpanel ~= TR
+			if not car.boostpanel
+			or car.lastspecialsector ~= car.subsector.sector
+				P_Thrust(car,car.angle,15*car.scale)
+				S_StartSound(car,sfx_cdfm01)
+			end
 			car.boostpanel = TR
-			S_StartSound(car,sfx_cdfm01)
+			car.forceaccel = max($,TR)
 			car.linepanel = 0
-			car.boostpanelsec = car.subsector.sector
+			car.lastspecialsector = car.subsector.sector
+			car.outrun = 40*FU
 		end
 		
 		if InSectorSpecial(me,true,1,9)
@@ -5170,309 +5564,108 @@ addHook("MobjThinker",function(car)
 			TakisKart_DoSpinout(p,nil,SPINOUT_SPIN)
 		end
 		
-		--255: spring panel
-		--theres no sector special for this in vanilla
-		if (floorpic == "SPRING"
-		or floorpic == "SPRINGS")
-		and (car.grounded and P_IsObjectOnGround(car))
-		and car.pogosector ~= car.subsector.sector
-			local hscale = MAPSCALE + (MAPSCALE - me.scale)
-			local minspeed = 24*hscale
-			local pushangle = FixedHypot(car.momx,car.momy) and R_PointToAngle2(0,0,car.momx,car.momy) or me.angle
-			if not (me.eflags & MFE_SPRUNG)
-			and not car.pogospring
-				if FixedMul(GetCarSpeed(car),me.scale) < minspeed
-					P_InstaThrust(car,pushangle,minspeed)
+		if not car.pogocooldown
+			--255: spring panel
+			--theres no sector special for this in vanilla
+			if (floorpic == "SPRING"
+			or floorpic == "SPRINGS"
+			or car.standingsec.special == 255)
+			and (car.grounded and P_IsObjectOnGround(car))
+			and car.pogosector ~= car.subsector.sector
+				local hscale = MAPSCALE + (MAPSCALE - me.scale)
+				local minspeed = 24*hscale
+				local pushangle = FixedHypot(car.momx,car.momy) and R_PointToAngle2(0,0,car.momx,car.momy) or me.angle
+				
+				if not (me.eflags & MFE_SPRUNG)
+				and not car.pogospring
+					car.pogospring = 1
+					if FixedMul(GetCarSpeed(car),me.scale) < minspeed
+						P_InstaThrust(car,pushangle,minspeed)
+					end
+					DoPogoSpring(p,me,car)
+					S_StartSound(car,sfx_kc2f)
 				end
-				DoPogoSpring(p,me,car)
+			end
+			
+			--768: spring panel (capped speed)
+			--theres no sector special for this in vanilla
+			if (floorpic == "SPRINGY"
+			or floorpic == "SPRINGYS"
+			or car.standingsec.special == 768)
+			and (car.grounded and P_IsObjectOnGround(car))
+			and car.pogosector ~= car.subsector.sector
+				local hscale = MAPSCALE + (MAPSCALE - me.scale)
+				local minspeed = 24*hscale
+				local maxspeed = 28*hscale
+				local pushangle = FixedHypot(car.momx,car.momy) and R_PointToAngle2(0,0,car.momx,car.momy) or me.angle
+				
+				if not (me.eflags & MFE_SPRUNG)
+				and not car.pogospring
+					car.pogospring = 2
+					if FixedMul(GetCarSpeed(car),me.scale) > maxspeed
+						P_InstaThrust(car,pushangle,maxspeed)
+					elseif FixedMul(GetCarSpeed(car),me.scale) < minspeed
+						P_InstaThrust(car,pushangle,minspeed)
+					end
+					DoPogoSpring(p,me,car)
+					S_StartSound(car,sfx_kc2f)
+				end
 			end
 		end
-
-		--768: spring panel (capped speed)
-		--theres no sector special for this in vanilla
-		if (floorpic == "SPRINGY"
-		or floorpic == "SPRINGYS")
-		and (car.grounded and P_IsObjectOnGround(car))
-		and car.pogosector ~= car.subsector.sector
-			local hscale = MAPSCALE + (MAPSCALE - me.scale)
-			local minspeed = 24*hscale
-			local maxspeed = 28*hscale
-			local pushangle = FixedHypot(car.momx,car.momy) and R_PointToAngle2(0,0,car.momx,car.momy) or me.angle
-			if not (me.eflags & MFE_SPRUNG)
-			and not car.pogospring
-				if FixedMul(GetCarSpeed(car),me.scale) > maxspeed
-					P_InstaThrust(car,pushangle,maxspeed)
-				elseif FixedMul(GetCarSpeed(car),me.scale) < minspeed
-					P_InstaThrust(car,pushangle,minspeed)
-				end
-				DoPogoSpring(p,me,car)
-			end
-		end
+	end
+	if RR_COMPAT
+		rr_compat(p,me,car, floorpic)
 	end
 	
 	if car.drift == 0
 		if car.maxspeed < car.basemaxspeed
 			if car.maxspeed < 0
-				car.maxspeed = FU
+				car.maxspeed = car.basemaxspeed/2
 			end
-			car.maxspeed = $*202/198
+			car.maxspeed = min($*202/198, car.basemaxspeed)
 		elseif maxspeed > car.basemaxspeed
 			car.maxspeed = ease.inquad(FU/3,$,car.basemaxspeed)
 		end
 	end
 	
 	--ACTUALLY START MOVING
-if false --#if
-	if moving ~= 0
-		local acceldir = 1 --(moving > 0) and 1 or -1
-		if reversing and acceldir ~= -1 then acceldir = -1 end
-		local move = acceldir == 1 and moving or reversing
-		local forwardmove = 0
-		if abs(moving) >= CMD_DEADZONE
-			forwardmove = min(FixedDiv(abs(move),25),FU)
-		end
-		
-		car.acceltime = $+1
-		local cmaxspeed = FixedMul(car.maxspeed,forwardmove)
-		if acceldir == 1
-			if car.accel < 0
-				local ab = (car.accel > 0) and 1 or -1
-				car.accel = (abs($)*4/5)*ab
-			end
-			if car.accel+accel < cmaxspeed/8
-				car.accel = $+accel
-			else
-				car.accel = cmaxspeed/8
-			end
-		--back it up terry
-		else
-			--braking
-			--if car.accel > 0
-			--or (GetCarSpeed(car,CS_ACCELNOABS) >= cmaxspeed/8)
-			if TakisAngleSpeed(car)/car.scale > 5
-			and wallstickingang == nil
-				if grounded
-					brakegfx(p,car)
-					if not S_SoundPlaying(car,sfx_takskd)
-						S_StartSound(car,sfx_takskd)
-					end
-				end
-				car.accel = $*185/200
-				car.momx,car.momy = $1*185/200,$2*185/200
-			else
-				S_StopSoundByID(car,sfx_takskd)
-				if car.accel-accel > -cmaxspeed/16
-					car.accel = $-accel
-				else
-					car.accel = -cmaxspeed/16
-				end
-			end
-			
-		end
-	else
-		car.accel = 0 --(FixedMul(abs($),29*FU/32))*ab
-		S_StopSoundByID(car,sfx_takskd)
-		car.acceltime = 0
-	end
-	if car.accel > (car.maxspeed/8)--+(accel*2)
-		car.accel = ease.inquad(FU/3,$,car.maxspeed/8)
-	end
+	car.maxspeed = abs($)
+	dokartacceleration(p,me,car,data,moving,reversing)
 	
-	car.oldspeed = R_PointToDist2(car.momx - p.cmomx,car.momy - p.cmomy,0,0)
-	local thrustangle = car.angle
-	if grounded
-		if car.drift ~= 0
-			local outsideangle = (AngleFixed(ANGLE_45)/9)*car.drift
-			
-			--you still slip even with inside drift!
-			if me.movefactor ~= FU
-				local movefactor = FU - car.fakemovefactor
-				local weightmul = FixedDiv(car.stats[2]*FU,9*FU)
-				
-				movefactor = FixedMul($,FU - weightmul)
-				
-				outsideangle = FixedMul($,FU + (movefactor*14/10))
-			elseif car.insidedrift
-				outsideangle = 0
-			end
-			
-			thrustangle = car.angle - FixedAngle(outsideangle)
-		--slippery turns
-		else
-			if me.movefactor ~= FU
-			or (takis.inWater)
-				local movefactor = FU - car.fakemovefactor
-				local weightmul = FixedDiv(car.stats[2]*FU,9*FU)
-				
-				movefactor = FixedMul($,FU - weightmul)
-				
-				if takis.inWater
-					movefactor = $/2
-				end
-				
-				local adjust = (car.momt)/2
-				adjust = FixedMul($,FU + (movefactor*14/10))
-				
-				thrustangle = car.angle - FixedAngle(adjust)
-			end
-		end
-	end
-	if (car.boostpanel)
-		if grounded
-			car.accel = max($,car.maxspeed/8)
-		end
-		if car.boostpanel == TR
-			P_Thrust(car,thrustangle,4*car.scale)
-		end
-		if GetCarSpeed(car) < car.basemaxspeed
-			P_Thrust(car,thrustangle,FixedMul(car.basemaxspeed-GetCarSpeed(car),car.scale))
-		end
-	end
-	car.fakemovefactor = ease.inexpo(FU*3/4,$,me.movefactor)
-	
-	--orig = (232 << (FRACBITS-8))
-	--Shitty
-	--print(string.format("%f",FixedMul(me.friction,me.movefactor)))
-	local friction = (false) and FixedMul(me.friction,me.movefactor) or me.friction  --+ (FU - me.movefactor)*9/10
-	local movethrust = FixedMul(friction, car.accel) --FixedMul(car.friction, car.accel)
-	
-	if p.kartfric ~= nil
-		car.movefactor = p.kartfric[2]
-	end
-	if GetCarSpeed(car) > car.maxspeed*3/2
-		car.friction = FU*8/10
-	else
-		if p.kartfric ~= nil
-			car.friction = p.kartfric[1]
-		end
-	end
-	
-	/*
-	if car.friction > 29*FU/32
-		if FixedHypot(car.momx,car.momy) > car.maxspeed
-			movethrust = 0
-		end
-	end
-	*/
 	if not P_IsObjectOnGround(car)
-		car.boostpanelsector = nil
+		car.lastspecialsector = nil
+		car.pogosector = nil
+	else
+		if not car.boostpanel
+			car.lastspecialsector = nil
+		end
 		car.pogosector = nil
 	end
-	
-	if not (grounded or car.pogospring)
-		movethrust = $/10
-		if moving >= 0
-			if GetCarSpeed(car) > car.maxspeed
-				movethrust = 0
-			end
-		elseif reversing
-			if GetCarSpeed(car) > car.maxspeed/2
-				movethrust = 0
-			else
-				movethrust = $*3
-			end
-		end
-	else
-		if car.pogospring
-			local minspeed,maxspeed = unpack(car.pogospeeds)
-			local angle = TakisMomAngle(car)
-			
-			minspeed,maxspeed = FixedMul($1,MAPSCALE),FixedMul($2,MAPSCALE)
-			
-			if GetCarSpeed(car) > maxspeed
-				car.momx = P_ReturnThrustX(nil,angle,maxspeed)
-				car.momy = P_ReturnThrustY(nil,angle,maxspeed)
-				movethrust = 0
-			elseif GetCarSpeed(car) < minspeed
-				car.momx = P_ReturnThrustX(nil,angle,minspeed)
-				car.momy = P_ReturnThrustY(nil,angle,minspeed)
-			end
-			
-			me.pitch,me.roll = 0,0
-		else
-			car.pogospeeds = {0,0}
-		end
-		
-		if not noslopereset
-			car.slopetransfer = false
-		end
-		if car.offroad > 0
-			if GetCarSpeed(car)/FU ~= 0
-				if not (leveltime % 6)
-					S_StartSound(car,sfx_cdfm70)
-				end
-				if not (leveltime % 2)
-					spawntiredust(p,me,car)
-				end
-			end
-			movethrust = FixedDiv($,car.offroad+FU)
-		end
-		
-		/*
-		if GetCarSpeed(car) > car.basemaxspeed+(FU*2)
-			local mul = FU
-			mul = FixedDiv(GetCarSpeed(car),car.basemaxspeed*4/5)
-			movethrust = FixedDiv($,mul)
-		end
-		*/
-	end
-	movethrust = FixedMul($,car.scale)
-	if wallstickingang == nil
-		P_Thrust(car, thrustangle, movethrust)
-	
-	--we're driving on a wall, le 
-	--i never finished this comment i think leaving like this is
-	--funny as hell
-	--handle wallstick accel
-	else
-		local vertmove = -sin(wallstickingang - car.angle)
-		local horimove = abs(sin((wallstickingang+ANGLE_90)- car.angle))
-		
-		/*
-		print("VERT",
-			--L_FixedDecimal(FU + vertmove),
-			--L_FixedDecimal(FU - vertmove),
-			string.format("%f",vertmove),
-			--L_FixedDecimal(abs(vertmove)),
-			string.format("%f",horimove)
-		)
-		*/
-		
-		P_Thrust(car, thrustangle,
-			FixedMul(movethrust, horimove)
-		)
-		
-		movethrust = FixedDiv($,car.scale)
-		--its harder to go up the wall
-		if movethrust > 0
-		and car.momz*P_MobjFlip(me) > 0
-		and not (car.flags & MF_NOGRAVITY)
-			movethrust = $/2
-			movethrust = $*3/4
-		end
-		P_SetObjectMomZ(car, FixedMul(movethrust,vertmove), true)
-	end
-else
-	dokartacceleration(p,me,car,data,moving,reversing)
-end	--#endif
 	
 	if car.drift == 0
 	and car.pogospring == 0
 	and grounded
-	and (car.accel/FU > 1 and GetCarSpeed(car) > FU)
+	and (GetCarSpeed(car) > FU)
 		local myangle = car.angle
-		if car.reversing
+		if reversing ~= 0
 			myangle = InvAngle($)
 		end
 		
 		local test = P_SpawnMobjFromMobj(car,0,0,0,MT_RAY)
 		test.momx,test.momy = car.momx - p.cmomx, car.momy - p.cmomy
 		test.angle = car.angle
+		if TakisAngleSpeed(car) < -car.scale
+			test.angle = $ + ANGLE_180
+		end
 		
-		local diff = R_PointToAngle2(0,0,test.momx,test.momy) - myangle 
+		local momang = R_PointToAngle2(0,0,test.momx,test.momy)
+		local diff = FixedAngle( AngleFixed(momang) - AngleFixed(test.angle))
+		if AngleFixed(diff) > 180*FU
+			diff = InvAngle($)
+		end
 		
 		--9 + 10
-		if abs(diff) > 21*ANG1
+		if abs(AngleFixed(diff)) > 21*FU
 			if leveltime % 6 == 0
 				S_StartSound(car,sfx_kartsc)
 				spawntiredust(p,me,car)
@@ -5481,24 +5674,10 @@ end	--#endif
 		P_RemoveMobj(test)
 	end
 	
-	/*
-	local nextsector = R_PointInSubsector(me.x + me.momx,me.y + me.momy)
-	if not P_TryMove(me,
-		me.x+P_ReturnThrustX(nil,thrustangle,movethrust),
-		me.y+P_ReturnThrustY(nil,thrustangle,movethrust),
-		true
-	)
-	and not ((car.standingslope and car.standingslope.valid)
-	or (me.standingslope and me.standingslope.valid)
-	or (nextsector.sector[(P_MobjFlip(me) == 1 and "f_slope" or "c_slope")]))
-		car.accel = min($,15*FU/8)
-	end
-	*/
-	
 	--ringracers bro
-	if true
-		if not car.inpain
-		and (p.realtime > 0)
+	if false
+		if /*(not car.inpain
+		and*/ (p.realtime > 0)
 		and butteredslope
 		and (car.standingslope and car.standingslope.valid)
 			local goingdown = false
@@ -5534,7 +5713,7 @@ end	--#endif
 					{allowstand = true, allowmult = true}
 				)
 				if (angle ~= nil)
-					P_Thrust(car,angle,thrust*3/4)
+					P_Thrust(car,angle,thrust)
 				end
 				
 			end
@@ -5544,40 +5723,40 @@ end	--#endif
 		and (p.realtime > 0)
 		and butteredslope
 			P_ButteredSlope(car)
-			P_ButteredSlope(car)
-		end
-	end
-	
-	--tire tracks/
-	/*
-	if grounded
-	and (GetCarSpeed(car) >= 60*FU
-	or car.drift ~= 0)
-	and not TAKIS_NET.noeffects
-		for i = 0,1
-			local momx,momy = 0,0
-			if i == 1
-				momx,momy = car.momx/2,car.momy/2
+			--P_ButteredSlope(car)
+			
+			if car.standingslope
+				local slope = car.standingslope
+				local xydiff = R_PointToAngle2(0,0,car.momx,car.momy) - slope.xydirection
+				local zangle = FixedMul(slope.zangle, cos(xydiff))
+				
+				zangle = AngleFixed($)/FU
+				if zangle >= 180 then zangle = $ - 360 end
+				
+				--only add speed going DOWN slopes,
+				--and never remove speed (butteredslope should handle that)
+				if -zangle > 0
+					--p.normalspeed = $ - zangle * (FU/25)
+					car.accelboost = $ - zangle * (FU/17)
+					car.maxspeed = $ - zangle * (FU/17)
+				--but add extra when going up steep slopes
+				elseif -zangle <= -10
+					zangle = $ - 9
+					
+					car.accelboost = $ - zangle * (FU/13)
+					car.maxspeed = $ - zangle * (FU/13)
+					
+				end
 			end
 			
-			local track = P_SpawnMobjFromMobj(car,momx,momy,0,MT_THOK)
-			track.scale = car.scale
-			track.lifetime = 10*TR
-			track.sprite = SPR_TMIS
-			track.frame = F
-			track.tics,track.fuse = track.lifetime,track.lifetime
-			track.renderflags = RF_OBJECTSLOPESPLAT|RF_NOSPLATBILLBOARD|RF_FLOORSPRITE
-			track.angle = thrustangle
-			track.flags = $ &~(MF_NOSECTOR|MF_NOBLOCKMAP)
 		end
 	end
-	--
-	*/
 	
 	--jump
 	local nojump = leveltime < 2
 	if TAKIS_TUTORIALSTAGE == 1
 	or (p.textBoxInAction and not p.textBoxCanMove)
+	or (p.jumpaccel and extrastuff)
 		nojump = true
 	end
 	
@@ -5626,39 +5805,47 @@ end	--#endif
 	if takis.slopeairtime then car.sprung = true end
 	TakisBreakAndBust(p,car)
 	TakisDirBreak(p,me,car.angle)
+	
 	local flashingtics = flashingtics/2
+	
 	if not grounded
-	or wallstickingang ~= nil
 		if not (car.sprung)
 		and not car.gooptime
+		and not car.tricked
 			car.momz = $+(P_GetMobjGravity(car)*3/5)
 		end
 		
 		if takis.inWater
 		and car.momz*takis.gravflip <= 10*car.scale
+		and not car.sprung
+		and not car.tricked
 			car.momz = $+(P_GetMobjGravity(car)*2)
 		end
 		
-		if wallstickingang ~= nil
-		and not (car.flags & MF_NOGRAVITY)
-			car.momz = $+(P_GetMobjGravity(car)*3/5)
+		if car.tricked
+			if car.momz * P_MobjFlip(car) > 0
+				car.momz = $ + (car.scale/3) * P_MobjFlip(car)
+			end
+			car.painspin = $ + (45*FU)/5
 		end
 		
 		if car.pogospring
 			car.momz = $+(P_GetMobjGravity(car)*5/2)
-			if car.pogospring ~= 1
-				car.pogospring = $-1
+			if car.pogocooldown > 0
+				car.pogocooldown = $ - 1
+			else
+				car.pogocooldown = 0
 			end
 		end
-	end
-	
-	if grounded
+	else
 		if not jumped
 			car.jumped = false
 			car.jumphalf = false
 		end
-		if car.pogospring == 1
-			car.pogospring = 0
+		if car.pogospring
+			if not car.pogocooldown
+				car.pogospring = 0
+			end
 			car.painspin = 0
 		end
 		car.sprung = false
@@ -5744,8 +5931,9 @@ end	--#endif
 	--this fixes ramp sectors lol
 	--local planez = (P_MobjFlip(me) == -1) and "ceilingheight" or "floorheight"
 	--local heightdiff = abs(R_PointInSubsector(car.x+car.momx,car.y+car.momy).sector[planez] - me.subsector.sector[planez])
+	/*
 	local steppingup = true --LMAOO heightdiff > 0 and heightdiff <= 48*me.scale
-	local telex = (me.subsector.sector.specialflags & SSF_DOUBLESTEPUP and P_IsObjectOnGround(me) and (not me.standingslope) and steppingup and me.z or me.x)
+	local telex = me.x
 	local x,y = 	car.x-car.momx,	car.y-car.momy
 	local x2,y2 = 	me.x - me.momx,me.y - me.momy
 	if R_PointToDist2(x,y,x2,y2) > car.radius*INT8_MAX
@@ -5763,8 +5951,9 @@ end	--#endif
 		
 		car.teletime = 3
 	else
-		P_MoveOrigin(me, car.x, car.y, GetActorZ(car,me,1))
+		--P_MoveOrigin(me, car.x, car.y, GetActorZ(car,me,1))
 	end
+	*/
 	
 	if (car.teletime) then car.teletime = $-1 end
 	
@@ -5772,15 +5961,23 @@ end	--#endif
 	if p.ai
 	or p.bot
 		car.angle = me.angle
+	else
+		me.angle = car.angle
 	end
-	me.angle = car.angle
+	
 	--look behind
 	--idk why this is so offset with different scales
 	--srb2 jank i guess!?!?!?!?!?!?!??
+	--(spoiler alert: it was)
 	if p.cmd.buttons & BT_CUSTOM3
 		local lookingangle = me.angle
+		local spawn_x = car.x + car.momx
+		local spawn_y = car.y + car.momy
+		
 		if car.drift ~= 0
-			lookingangle = $ + ((ANGLE_45/5)*car.drift)
+			--lookingangle = $ + ((ANGLE_45/5)*car.drift)
+			spawn_x = car.x + car.momx*3/4
+			spawn_y = car.y + car.momy*3/4
 		end
 		
 		if car.viewaway == nil
@@ -5795,8 +5992,8 @@ end	--#endif
 			car.viewaway.flags2 = $|MF2_DONTDRAW
 			car.viewaway.scale = me.scale
 			P_TryMove(car.viewaway,
-				me.x+(FixedMul(185*me.scale,cos(lookingangle))),
-				me.y+(FixedMul(185*me.scale,sin(lookingangle))),
+				spawn_x+(FixedMul(185*me.scale,cos(lookingangle))),
+				spawn_y+(FixedMul(185*me.scale,sin(lookingangle))),
 				true
 			)
 		end
@@ -5807,20 +6004,21 @@ end	--#endif
 			car.viewaway.height = 4*me.scale
 			if R_PointToDist2(car.viewaway.x,car.viewaway.y, car.x,car.y) > 256*MAPSCALE
 				P_SetOrigin(car.viewaway,
-					me.x+(FixedMul(185*me.scale,cos(lookingangle))),
-					me.y+(FixedMul(185*me.scale,sin(lookingangle))),
+					spawn_x+(FixedMul(185*me.scale,cos(lookingangle))),
+					spawn_y+(FixedMul(185*me.scale,sin(lookingangle))),
 					car.viewaway.z
 				)
 			else
 				P_TryMove(car.viewaway,
-					me.x+(FixedMul(185*me.scale,cos(lookingangle))),
-					me.y+(FixedMul(185*me.scale,sin(lookingangle))),
+					spawn_x+(FixedMul(185*me.scale,cos(lookingangle))),
+					spawn_y+(FixedMul(185*me.scale,sin(lookingangle))),
 					true
 				)
 			end
 			
-			car.viewaway.z = me.z+(70*me.scale*P_MobjFlip(me)-off)
-			car.viewaway.angle = R_PointToAngle2(car.viewaway.x,car.viewaway.y,me.x,me.y)
+			-- minus 20*FU because of amazing srb2 jank
+			car.viewaway.z = car.z+(70*me.scale*P_MobjFlip(me)-off) - 20*FU + car.rmomz
+			car.viewaway.angle = R_PointToAngle2(car.viewaway.x,car.viewaway.y, spawn_x, spawn_y)
 			car.viewaway.scale = me.scale
 			p.awayviewmobj = car.viewaway
 			p.awayviewtics = 2
@@ -5865,6 +6063,7 @@ end	--#endif
 				end
 				me.state = S_PLAY_STND
 				P_MovePlayer(p)
+				car.donotspawngibs = true
 				P_RemoveMobj(car)
 			--exploding
 			else
@@ -5880,6 +6079,8 @@ end	--#endif
 				P_SetObjectMomZ(me,15*me.scale)
 				P_Thrust(me,car.angle,20*car.scale)
 				P_MovePlayer(p)
+				
+				ExplodeKart(nil,car)
 				P_KillMobj(car)
 				p.powers[pw_nocontrol] = 5
 				takis.kart.paidforkart = false
@@ -5969,6 +6170,8 @@ end	--#endif
 		TakisKart_ChangeLicense(p,"miles",GetCarSpeed(car,CS_ACCEL)/10/FU)
 	end
 	
+	--carry other players
+	--crazy taxi
 	for play in players.iterate
 		if play == p then continue end
 		
@@ -5995,6 +6198,8 @@ end	--#endif
 			true
 		)
 		mo.momz = car.momz
+		mo.kart_carried = 4
+		mo.kart_carrier = car
 		
 	end
 	car.lastflashing = p.powers[pw_flashing]
@@ -6002,13 +6207,22 @@ end	--#endif
 	if p.powers[pw_justlaunched] == 2
 		car.momz = $*3/2
 	end
+	car.rmomz = car.mylastz - car.z
 	--
-end,MT_TAKIS_KART_HELPER)
+end) --end thinker
+
+addHook("MobjThinker",TakisKart_Thinker,MT_TAKIS_KART_HELPER)
 
 addHook("MobjRemoved",function(car)
 	if (car.target and car.target.valid)
 	and (car.target.player and car.target.player.valid)
 		CarGenericEject(car.target.player)
+		
+		if (car.target.health)
+		and car.health
+			if (car.donotspawngibs) then return end
+			ExplodeKart(nil,car, true)
+		end
 	end
 end,MT_TAKIS_KART_HELPER)
 
@@ -6028,11 +6242,11 @@ addHook("ShouldDamage",function(me,i,s,_,dmgt)
 	if not extrastuff then return end
 	if not (me.player.inkart) then return end
 	if not (me.health) then return end
+	--allow suicide
+	if (dmgt & DMG_DEATHMASK) then return true end
 	--sectors only!
 	if (i and i.valid) then return end
 	if (s and s.valid) then return end
-	--allow suicide
-	if (dmgt & DMG_DEATHMASK) then return true end
 	
 	if InSectorSpecial(me,true,1,2)
 	or InSectorSpecial(me,true,1,3)
@@ -6045,7 +6259,7 @@ addHook("MobjThinker",function(mo)
 	if not extrastuff then return end
 	if TakisKart_ExtraStuff then return end
 	if not (mo and mo.valid) then return end
-	P_SpawnMobjFromMobj(mo,0,0,24*mo.scale,MT_RING)
+	P_SpawnMobjFromMobj(mo,0,0,0,MT_MYSTERY_BOX)
 	P_RemoveMobj(mo)
 	return true
 end,MT_SMASHINGSPIKEBALL)
@@ -6122,6 +6336,8 @@ addHook("LinedefExecute",function(line,me,sec)
 	
 	local car = me.tracer
 	
+	if car.pogocooldown then return end
+	
 	local hscale = MAPSCALE + (MAPSCALE - me.scale)
 	local minspeed = 24*hscale
 	local pushangle = FixedHypot(car.momx,car.momy) and R_PointToAngle2(0,0,car.momx,car.momy) or me.angle
@@ -6131,8 +6347,11 @@ addHook("LinedefExecute",function(line,me,sec)
 		if FixedMul(GetCarSpeed(car),me.scale) < minspeed
 			P_InstaThrust(car,pushangle,minspeed)
 		end
+		
+		car.pogospring = 1
+		S_StartSound(car,sfx_kc2f)
 		DoPogoSpring(p,me,car,sec)
-	end	
+	end
 	
 end,"TAK_RSPR")
 
@@ -6153,6 +6372,8 @@ addHook("LinedefExecute",function(line,me,sec)
 	
 	local car = me.tracer
 	
+	if car.pogocooldown then return end
+	
 	local hscale = MAPSCALE + (MAPSCALE - me.scale)
 	local minspeed = 24*hscale
 	local maxspeed = 28*hscale
@@ -6165,6 +6386,9 @@ addHook("LinedefExecute",function(line,me,sec)
 		elseif FixedMul(GetCarSpeed(car),me.scale) < minspeed
 			P_InstaThrust(car,pushangle,minspeed)
 		end
+		
+		car.pogospring = 2
+		S_StartSound(car,sfx_kc2f)
 		DoPogoSpring(p,me,car,sec)
 	end
 	
@@ -6238,7 +6462,7 @@ addHook("MobjMoveCollide",function(tm,t)
 	end
 	
 	if not (tm.tracer and tm.tracer.valid) then return end
-	if tm.skin == TAKIS_SKIN then return end
+	--if tm.skin == TAKIS_SKIN then return end
 	
 	if not p.inkart
 		if (p.pflags & PF_CANCARRY)
@@ -6280,17 +6504,35 @@ addHook("MobjMoveCollide",function(tm,t)
 				car.sprung = true
 				return
 			end
-			if ((mobjinfo[t.type].mass == 0) and (mobjinfo[t.type].damage ~= 0))
-			and not twod
+		--nights bumpers
+		elseif (t.type == MT_NIGHTSBUMPER)
+		and L_ZCollide(t,tm)
+		and p.inkart
+		and (tm.tracer and tm.tracer.valid)
+			if p.exiting then return end
+			
+			if (p.bumpertime <= (TICRATE/2)-5)
+				local fa, xspeed, yspeed
+				local speed = FixedMul(FixedDiv(t.info.speed*FU, 75*FU), FixedSqrt(FixedMul(tm.scale,t.scale)))
 				
-				P_DoSpring(t,tm)
+				P_MoveOrigin(tm.tracer,
+					t.x,t.y, t.z + (t.height/4)
+				)
+				if (t.threshold > 0)
+					fa = FixedAngle(((t.threshold*30)-1)*FU)
+				else
+					fa = 0
+				end
 				
-				--P_InstaThrust(tm,t.angle,takis.prevspeed+mobjinfo[t.type].damage)
-				tm.angle,p.drawangle = t.angle,t.angle
-				tm.eflags = $|MFE_SPRUNG
-				p.homing = 0
+				xspeed = FixedMul(speed, cos(fa))
+				yspeed = FixedMul(speed, sin(fa))
 				
+				P_InstaThrust(tm.tracer, t.angle, xspeed/10)
+				tm.tracer.momz = yspeed/11
+				tm.tracer.angle = t.angle
+				tm.tracer.sprung = true
 			end
+			return
 		--kart stuff
 		--run people over!
 		elseif (t.type == MT_PLAYER)
@@ -6325,7 +6567,7 @@ addHook("PlayerCanDamage", function(p, mobj)
 		return
 	end
 	
-	if p.mo and p.mo.valid and p.mo.skin ~= TAKIS_SKIN
+	if p.mo and p.mo.valid --and p.mo.skin ~= TAKIS_SKIN
 		if not p.takistable
 			return
 		end
@@ -6335,7 +6577,7 @@ addHook("PlayerCanDamage", function(p, mobj)
 		
 		if (p.inkart)
 			if L_ZCollide(me,mobj)
-			and CanFlingThing(mobj)
+			and CanFlingThing(p, mobj)
 				--prevent killing blow sound from mobjs way above/below us
 				SpawnBam(mobj,true)
 				
@@ -6450,11 +6692,6 @@ COM_AddCommand("restat", function(p,speed,weight)
 end)
 
 COM_AddCommand("kartgear", function(p,gearnum)
-	if gamestate ~= GS_LEVEL
-		prn(p,"You can't use this right now.")
-		return
-	end
-	
 	if tonumber(gearnum) == nil
 		prn(p,"kartgear <1-3>: Sets Takis Kart gear speed. 1st Gear is low speed, 3rd Gear is regular speed.")
 		prn(p,"Current gear is: "..gamegear)
@@ -6464,7 +6701,7 @@ COM_AddCommand("kartgear", function(p,gearnum)
 	gearnum = abs(tonumber($))
 	
 	local function capstat(s)
-		return max(1,min(7,s))
+		return max(1,min(10,s))
 	end
 	gearnum = capstat($)
 	capstat = nil
@@ -6497,6 +6734,68 @@ addHook("NetVars",function(n)
 	TakisKart_KarterData = n($)
 	TakisKart_ExtraSounds = n($)
 	TakisKart_ExtraStuff = n($)
+end)
+rawset(_G,"MAPSCALE",MAPSCALE)
+rawset(_G,"GetCarSpeed",GetCarSpeed)
+
+addHook("PostThinkFrame",do
+for p in players.iterate
+	local me = p.mo
+	
+	if not (me and me.valid) then continue end
+	
+	if not p.inkart
+		if (me.kart_carried)
+		and (me.kart_carrier and me.kart_carrier.valid)
+		--and (P_IsObjectOnGround(me))
+			P_MoveOrigin(me,
+				me.x,
+				me.y,
+				me.kart_carrier.z + me.kart_carrier.height + me.kart_carrier.scale
+			)
+			me.momz = 0
+			me.kart_carried = max($-1, 0)
+		else
+			me.kart_carried = nil
+			me.kart_carrier = nil
+		end
+		continue
+	end
+	
+	if not (me.tracer and me.tracer.valid) then continue end
+	if me.tracer.type ~= MT_TAKIS_KART_HELPER then continue end
+	
+	local dstep = me.subsector.sector.specialflags & SSF_DOUBLESTEPUP and P_IsObjectOnGround(me) and (not me.standingslope)
+	
+	if R_PointToDist2(me.x,me.y, me.tracer.x,me.tracer.y) > me.tracer.radius * INT8_MAX
+	or dstep
+	or (p.pflags & PF_SLIDING or me.tracer.stasis)
+	or (me.eflags & MFE_SPRUNG)
+		P_MoveOrigin(me.tracer,
+			me.x,
+			me.y,
+			me.z
+		)
+		me.tracer.angle = me.angle
+		
+		if (p.pflags & PF_SLIDING or me.tracer.stasis)
+			me.tracer.momx = me.momx
+			me.tracer.momy = me.momy
+			me.tracer.momz = me.momz
+		end
+		me.tracer.teleported = nil
+	end
+	
+	P_MoveOrigin(me,
+		me.tracer.x,
+		me.tracer.y,
+		me.tracer.z
+	)
+	if (p.followmobj and p.followmobj.valid)
+		p.followmobj.flags2 = $|MF2_DONTDRAW
+	end
+	
+end
 end)
 
 TAKIS_FILESLOADED = $+1

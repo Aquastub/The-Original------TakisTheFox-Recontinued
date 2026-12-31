@@ -3,6 +3,8 @@
 	
 */
 
+--TODO: config can be filled with null bytes but backup wont be loaded
+
 --we load other people's config sometimes, maybe add another file
 --with the player name? dont load if they mismatch?
 --obv we cant put it in the config file, we need to be...
@@ -109,16 +111,7 @@ COM_AddCommand("takis_load", function(p,loadlicense, sig, a1,a2,a3,a4,t1,t2,a5,a
 	timeshit = tonumber($)
 
 	local takis = p.takistable
-
-	if a1 == 1
-		takis.io.nostrafe = 1
-	elseif a1 == 0
-		takis.io.nostrafe = 0
-	else
-		CONS_Printf(p,"\x85"+"Error loading No-Strafe! Defaulting to 0...")
-		errored = true
-	end
-
+	
 	if a2 == 1
 		takis.io.nohappyhour = 1
 	elseif a2 == 0
@@ -173,9 +166,9 @@ COM_AddCommand("takis_load", function(p,loadlicense, sig, a1,a2,a3,a4,t1,t2,a5,a
 		errored = true
 	end
 
-	if a5 == 1
+	if a6 == 1
 		takis.io.quakes = 1
-	elseif a5 == 0
+	elseif a6 == 0
 		takis.io.quakes = 0
 	else
 		CONS_Printf(p,"\x85"+"Error loading Quakes! Defaulting to 1...")
@@ -382,8 +375,9 @@ rawset(_G, "TakisSaveStuff", function(p, silent, forcebackup)
 	p.takistable.io.savestatetime = 2*TR
 end)
 
-rawset(_G, "TakisLoadStuff", function(p)
-	
+rawset(_G, "TakisLoadStuff", function(p,forcebackup)
+	if not (p and p.valid) then return end
+	if (p ~= consoleplayer) then return end
 	if p.takistable.io.loaded
 		return
 	end
@@ -394,15 +388,19 @@ rawset(_G, "TakisLoadStuff", function(p)
 	DEBUG_print(p,IO_CONFIG|IO_SAVE)
 	
 	local file = io.openlocal("client/takisthefox/config.dat")
+	local code = file:read("*a")
 	
 	--load file
-	if file 
+	if file
+	and p.takistable.io.savestate ~= 4
+	and not (code == nil or code:len() <= 0 or code == '')
+	and not (forcebackup)
 		
 		p.takistable.io.hasfile = true
 		
-		local code = file:read("*a")
 		local defaultsave = TakisConstructSaveCode(p,true)
 		if code == defaultsave
+		or code == nil
 			file = io.openlocal("client/takisthefox/backupconfig.dat")
 			code = file:read("*a")
 		end

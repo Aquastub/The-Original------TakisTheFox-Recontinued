@@ -3,17 +3,24 @@
 	
 */
 
+local cv_models
+local function GetModelsVal()
+	if not cv_models
+		cv_models = CV_FindVar("gr_models")
+	end
+	
+	return cv_models.value
+end
+
 local function afterimage(th,me)
 	if not me
 	or not me.valid
 		return
 	end
 	
-	local models = CV_FindVar("gr_models").value
-	
 	local ghost = P_SpawnMobjFromMobj(me,0,0,0,MT_TAKIS_AFTERIMAGE)
 	ghost.target = me
-		
+	
 	--ghost.fuse = SoapFetchConstant("afterimages_fuse")
 	
 	ghost.skin = me.skin
@@ -35,7 +42,7 @@ local function afterimage(th,me)
 	local salnum = #skincolors[ColorOpposite(me.color)]
 	if (consoleplayer and consoleplayer.valid)
 	--laggy model? dont color shift if it is!
-	and not (models and consoleplayer.takistable.io.laggymodel and CV_FindVar("renderer").value == 2)
+	and not (GetModelsVal() and consoleplayer.takistable.io.laggymodel and CV_FindVar("renderer").value == 2)
 		th.afterimagecolor = $+1
 		if (th.afterimagecolor > #skincolors-1-salnum)
 			th.afterimagecolor = 1
@@ -181,6 +188,8 @@ end
 addHook("MobjThinker",function(th)
 	if not (th and th.valid) then return end
 	
+	/*
+	--deprecated
 	if (th.camefromcard)
 		
 		th.flags2 = $|MF2_DONTDRAW
@@ -208,7 +217,9 @@ addHook("MobjThinker",function(th)
 			end
 			P_RemoveMobj(th)
 		end
-	elseif (th.camefromcrate)
+	else
+	*/
+	if (th.camefromcrate)
 		th.flags2 = $|MF2_DONTDRAW
 		--tic respawn timer
 		if (th.respawntime)
@@ -333,6 +344,11 @@ addHook("MobjThinker",function(th)
 	--try to make rakis act like a player
 	elseif th.metalhelper
 		local metal = th.metal
+		if not (metal and metal.valid)
+			P_RemoveMobj(th)
+			return
+		end
+		
 		local accspeed = FixedDiv(abs(FixedHypot(metal.momx,metal.momy)), metal.scale)
 		
 		--print(L_FixedDecimal(accspeed))

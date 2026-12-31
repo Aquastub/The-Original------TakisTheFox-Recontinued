@@ -3,6 +3,267 @@
 	
 */
 
+SafeFreeslot("SPR2_SGST")
+SafeFreeslot("S_PLAY_TAKIS_SHOULDERBASH")
+states[S_PLAY_TAKIS_SHOULDERBASH] = {
+    sprite = SPR_PLAY,
+    frame = SPR2_PLHD, --SPR2_SGBS,
+    tics = TR,
+    nextstate = S_PLAY_TAKIS_RESETSTATE
+}
+SafeFreeslot("S_PLAY_TAKIS_SHOULDERBASH_JUMP")
+states[S_PLAY_TAKIS_SHOULDERBASH_JUMP] = {
+    sprite = SPR_PLAY,
+    frame = SPR2_PLHD, --SPR2_SGBS,
+    tics = 4,
+    nextstate = S_PLAY_TAKIS_SHOULDERBASH
+}
+
+SafeFreeslot("S_PLAY_TAKIS_SHOTGUNSTOMP")
+states[S_PLAY_TAKIS_SHOTGUNSTOMP] = {
+    sprite = SPR_PLAY,
+    frame = A|FF_ANIMATE|SPR2_SGST,
+    tics = -1,
+    nextstate = S_PLAY_STND
+}
+
+SafeFreeslot("SPR_SHGN")
+
+local colorlist = {
+	SKINCOLOR_FLAME,
+	SKINCOLOR_GARNET,
+	SKINCOLOR_KETCHUP
+}
+SafeFreeslot("MT_TAKIS_GUNSHOT")
+SafeFreeslot("S_TAKIS_GUNSHOT")
+states[S_TAKIS_GUNSHOT] = {
+	sprite = SPR_SHGN,
+	frame = D|FF_FULLBRIGHT,
+	action = function(mo)
+		A_ThrownRing(mo)
+		mo.color = colorlist[P_RandomRange(1,#colorlist)]
+		mo.flags2 = $|MF2_RAILRING
+	end,
+	tics = 1,
+	nextstate = S_TAKIS_GUNSHOT
+}
+mobjinfo[MT_TAKIS_GUNSHOT] = {
+	doomednum = -1,
+	spawnstate = S_TAKIS_GUNSHOT,
+	spawnhealth = 1,
+	height = 32*FRACUNIT,
+	radius = 16*FRACUNIT,
+	speed = 120*FRACUNIT,
+	flags = MF_NOBLOCKMAP|MF_MISSILE|MF_NOGRAVITY|MF_RUNSPAWNFUNC
+}
+
+SafeFreeslot("S_TAKIS_SHOTGUN")
+states[S_TAKIS_SHOTGUN] = {
+	sprite = SPR_SHGN,
+	frame = A,
+	tics = -1,
+}
+
+SafeFreeslot("MT_TAKIS_SHOTGUN")
+mobjinfo[MT_TAKIS_SHOTGUN] = {
+	doomednum = -1,
+	spawnstate = S_TAKIS_SHOTGUN,
+	--mt_playuer
+	flags = MF_NOCLIP|MF_NOCLIPHEIGHT|MF_NOCLIPTHING|MF_NOGRAVITY,
+	height = 5*FRACUNIT,
+	radius = 5*FRACUNIT,
+}
+
+function A_ShotgunBox(mo)
+	local gun = P_SpawnMobjFromMobj(mo,0,0,0,MT_TAKIS_SHOTGUN)
+	gun.dropped = true
+	local oldscale = gun.scale
+	gun.scale = $/20
+	L_ZLaunch(gun,4*FU)
+	gun.destscale = oldscale
+	if mo.forcebox
+		gun.forceon = true
+	end
+	
+	if mo.info.seesound
+		local g = P_SpawnGhostMobj(mo)
+		g.tics = -1
+		g.flags2 = $|MF2_DONTDRAW
+		g.fuse = TR
+		S_StartSound(g,mo.info.seesound)
+	end
+	
+end
+
+SafeFreeslot("S_SHOTGUN_BOX")
+states[S_SHOTGUN_BOX] = {
+	sprite = SPR_TVSG,
+	frame = A,
+	tics = 2,
+	nextstate = S_BOX_FLICKER
+}
+SafeFreeslot("S_SHOTGUN_ICON1")
+SafeFreeslot("S_SHOTGUN_ICON2")
+states[S_SHOTGUN_ICON1] = {
+	sprite = SPR_TVSG,
+	frame = FF_ANIMATE|C,
+	tics = 18,
+	var1 = 3,
+	var2 = 4,
+	nextstate = S_SHOTGUN_ICON2
+}
+states[S_SHOTGUN_ICON2] = {
+	sprite = SPR_TVSG,
+	frame = C,
+	tics = 18,
+	action = A_ShotgunBox,
+	nextstate = S_NULL
+}
+
+SafeFreeslot("MT_SHOTGUN_BOX")
+SafeFreeslot("MT_SHOTGUN_ICON")
+SafeFreeslot("MT_SHOTGUN_GOLDBOX")
+
+function A_GoldMonitorPop(mo)
+	--override shotgun boxesx
+	--these guys use a different action
+	if mo.type == MT_SHOTGUN_GOLDBOX
+		
+		local item = 0
+		if mo.info.damage == MT_UNKNOWN
+			super(mo)
+			return
+		else
+			item = mo.info.damage
+		end
+		
+		if item == 0
+			super(mo)
+			return
+		end
+		
+		if (mo.target and mo.target.player)
+			mo.target.player.numboxes = $-1
+		end
+		mo.fuse = 0
+		
+		local itemmo = P_SpawnMobjFromMobj(mo,0,0,13*FU,item)
+		itemmo.target = mo.target
+		itemmo.forcebox = mo.forcebox
+		
+		S_StartSound(mo,mo.info.deathsound)
+		
+		mo.flags = $ &~(MF_MONITOR|MF_SHOOTABLE)
+		
+		return
+	else
+		super(mo)
+	end
+	
+end
+
+function A_MonitorPop(mo)
+	--override shotgun boxesx
+	if mo.type == MT_SHOTGUN_BOX
+	--or mo.type == MT_SHOTGUN_GOLDBOX
+	--these guys use a different action
+		
+		local item = 0
+		if mo.info.damage == MT_UNKNOWN
+			super(mo)
+			return
+		else
+			item = mo.info.damage
+		end
+		
+		if item == 0
+			super(mo)
+			return
+		end
+		
+		local itemmo = P_SpawnMobjFromMobj(mo,0,0,13*FU,item)
+		itemmo.target = mo.target
+		itemmo.forcebox = mo.forcebox
+		
+		S_StartSound(mo,mo.info.deathsound)
+		P_SpawnMobjFromMobj(mo,0,0,mo.height/4,MT_EXPLODE)
+		
+		mo.health = 0
+		mo.flags = $|MF_NOCLIP &~MF_SOLID
+		
+		return
+	else
+		super(mo)
+	end
+	
+end
+
+mobjinfo[MT_SHOTGUN_BOX] = {
+	--$Name Shotgun Box
+	--$Sprite TVSGA0
+	--$Category Takis Stuff
+	
+	--DEPRECATED
+	--Flags4Text Force On
+	--Flags8Text Golden
+	
+	--$Arg0 Parameters
+	--$Arg0Type 12
+	--$Arg0Enum {1="Golden"; 2="Force On";}
+	--$Arg0Flags {1="Golden"; 2="Force On";}
+	
+	--$NotAngled
+	
+	doomednum = 7002,
+	spawnstate = S_SHOTGUN_BOX,
+	painstate = S_SHOTGUN_BOX,
+	deathstate = S_BOX_POP1,
+	deathsound = sfx_pop,
+	reactiontime = 8,
+	speed = 1,
+	damage = MT_SHOTGUN_ICON,
+	mass = 100,
+	flags = MF_SOLID|MF_SHOOTABLE|MF_MONITOR,
+	height = 40*FRACUNIT,
+	radius = 18*FRACUNIT,
+}
+mobjinfo[MT_SHOTGUN_ICON] = {
+	doomednum = -1,
+	spawnstate = S_SHOTGUN_ICON1,
+	seesound = sfx_ncitem,
+	reactiontime = 10,
+	speed = 2*FRACUNIT,
+	damage = 62*FRACUNIT,
+	mass = 100,
+	flags = MF_NOBLOCKMAP|MF_NOCLIP|MF_SCENERY|MF_NOGRAVITY|MF_BOXICON,
+	height = 14*FRACUNIT,
+	radius = 8*FRACUNIT,
+}
+
+SafeFreeslot("S_SHOTGUN_GOLDBOX")
+states[S_SHOTGUN_GOLDBOX] = {
+	sprite = SPR_TVSG,
+	frame = B,
+	tics = 2,
+	nextstate = S_GOLDBOX_FLICKER,
+	action = A_GoldMonitorSparkle,
+}
+mobjinfo[MT_SHOTGUN_GOLDBOX] = {
+	doomednum = -1,
+	spawnstate = S_SHOTGUN_GOLDBOX,
+	painstate = S_SHOTGUN_GOLDBOX,
+	deathstate = S_GOLDBOX_OFF1,
+	attacksound = sfx_monton,
+	deathsound = sfx_pop,
+	reactiontime = 8,
+	speed = 1,
+	damage = MT_SHOTGUN_ICON,
+	mass = 100,
+	flags = MF_SOLID|MF_SHOOTABLE|MF_MONITOR|MF_GRENADEBOUNCE,
+	height = 44*FRACUNIT,
+	radius = 20*FRACUNIT,
+}
+
 local function L_ZCollide(mo1,mo2)
 	if mo1.z > mo2.height+mo2.z then return false end
 	if mo2.z > mo1.height+mo1.z then return false end
@@ -203,12 +464,15 @@ addHook("MobjMoveCollide",function(shot,mo)
 		return
 	end
 	
+	--i saw a server do this, so let em do it *externally*.....
+	if mobjinfo[MT_TAKIS_GUNSHOT].noinstakill ~= nil then return end
+	
 	if (SPIKE_LIST[mo.type] == true)
 		P_KillMobj(mo,shot,shot.parent)
 		return
 	end
 	
-	if (CanFlingThing(mo)
+	if (CanFlingThing(shot.parent.player, mo)
 	or (
 		mo.type == MT_PLAYER
 		and CanPlayerHurtPlayer(shot.parent.player,mo.player,true)
@@ -220,7 +484,6 @@ addHook("MobjMoveCollide",function(shot,mo)
 		SpawnEnemyGibs(shot,mo)
 		SpawnBam(mo,true)
 		if (mo.type ~= MT_PLAYER)
-			SpawnRagThing(mo,shot,shot.parent)
 			if (mo.flags & MF_BOSS)
 				local boom = P_SpawnMobjFromMobj(mo,0,0,0,MT_THOK)
 				boom.flags2 = $|MF2_DONTDRAW
@@ -232,6 +495,7 @@ addHook("MobjMoveCollide",function(shot,mo)
 				end
 				DoFlash(shot.parent.player,PAL_WHITE,3)
 			end
+			SpawnRagThing(mo,shot,shot.parent)
 		else
 			--dont hurt other shotgunners with chainguns
 			if (mo.player.takistable.transfo & TRANSFO_SHOTGUN)

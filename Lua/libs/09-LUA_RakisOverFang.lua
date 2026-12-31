@@ -8,37 +8,75 @@
 local numberFrames = {Z+2, Z+3, Z+4, Z+5, Z+6, Z+7, Z+8, Z+9}
 numberFrames[0] = Z+1
 
-local function gunragdoll(gun,i)
-	local rag = gun
-	rag.rakis_shotgun_ragdoll = true
-	rag.timealive = 0
-	rag.flags = $ &~MF_NOGRAVITY
-	rag.fuse = 4*TR
-	rag.frame = B
-	rag.rollangle = ANGLE_90-(ANG10*3)
-	
-	L_ZLaunch(rag,10*FU)
-	if i and i.valid
-		P_Thrust(rag, R_PointToAngle2(rag.x,rag.y, i.x,i.y), -5*rag.scale)
+local cv_models
+local function GetModelsVal()
+	if not cv_models
+		cv_models = CV_FindVar("gr_models")
 	end
-	S_StartSound(i,sfx_shgnk)
+	
+	return cv_models.value
 end
 
-addHook("MobjThinker", function (mo)
-	if mo.rakis_shotgun_ragdoll then
-		local rag = mo
-		
-		rag.timealive = $+1
-		if rag.timealive % 5 == 0
-			local poof = P_SpawnMobjFromMobj(rag,0,0,rag.height/2,MT_SPINDUST)
-			poof.scale = FixedMul(FRACUNIT*4/5,rag.scale)
-			poof.colorized = true
-			poof.destscale = rag.scale/4
-			poof.scalespeed = FRACUNIT/10
-			poof.fuse = 10				
+local function afterimage(th,me)
+	if not me
+	or not me.valid
+		return
+	end
+	
+	local ghost = P_SpawnMobjFromMobj(me,0,0,0,MT_TAKIS_AFTERIMAGE)
+	ghost.target = me
+	
+	--ghost.fuse = SoapFetchConstant("afterimages_fuse")
+	
+	ghost.skin = me.skin
+	ghost.scale = me.scale
+	
+	--ghost.state = me.state
+	ghost.sprite = me.sprite
+	ghost.sprite2 = me.sprite2
+	ghost.takis_frame = me.frame
+	ghost.frame = me.frame
+	ghost.flags2 = $|MF2_DONTDRAW
+	
+	ghost.tics = -1
+	ghost.colorized = true
+	
+	ghost.angle = me.angle
+	
+	local color = SKINCOLOR_GREEN
+	
+	--not everyone is salmon
+	local salnum = #skincolors[ColorOpposite(me.color)]
+	do
+		th.afterimagecolor = $+1
+		if (th.afterimagecolor > #skincolors-1-salnum)
+			th.afterimagecolor = 1
 		end
 	end
-end, MT_UNKNOWN)
+	local shift = th.afterimagecolor
+	
+	--laggy model? dont color shift if it is!
+	if (consoleplayer and consoleplayer.valid)
+	and (GetModelsVal() and consoleplayer.takistable.io.laggymodel and CV_FindVar("renderer").value == 2)
+		shift = 0
+	end
+	
+	color = salnum + shift
+	
+	if G_GametypeHasTeams()
+		color = me.color-1
+	end
+	ghost.blendmode = AST_ADD
+	
+	ghost.color = color
+	ghost.takis_spritexscale,ghost.takis_spriteyscale = me.spritexscale, me.spriteyscale
+	ghost.takis_spritexoffset,ghost.takis_spriteyoffset = me.spritexoffset, me.spriteyoffset
+	ghost.takis_rollangle = me.rollangle
+	ghost.takis_pitch = me.pitch
+	ghost.takis_roll = me.roll
+	
+	return ghost
+end
 
 /*
 [x] a = stand
@@ -92,26 +130,34 @@ addHook("MobjSpawn",function(mo)
 		mo.colorized = true
 	end
 	
-	/*
-	for p in players.iterate()
-		if (skins[p.skin].name == TAKIS_SKIN)
-		and (p.skincolor == SKINCOLOR_SALMON)
-			mo.flags2 = $|MF2_SLIDEPUSH
-		end
-	end
-	*/
-	
+	mo.skin = TAKIS_SKIN
 end,MT_FANG)
 
-addHook("PostThinkFrame", function ()
+addHook("MobjDamage",function(mo, inf, sor)
+	
+	if (mo.health > 1)
+		S_StartAntonOw(mo)
+	elseif P_RandomChance(FU/10)
+		S_StartSound(mo, sfx_takoww)
+	end
+	
+	SpawnBam(mo,true)
+	S_StartSound(mo,sfx_smack)
+	SpawnEnemyGibs(inf or mo,mo,nil,nil,false)
+	S_StartSound(mo,sfx_shldls)
+end,MT_FANG)
+
+addHook("PostThinkFrame", function()
 	if gamestate ~= GS_LEVEL
 		fangs = {}
+		return
 	end
 	
 	--for mo in mobjs.iterate() do
 	for k,mo in ipairs(fangs) do
 		if not (mo and mo.valid) then table.remove(fangs,k); continue end
 		
+		mo.skin = TAKIS_SKIN
 		if not UseCloneFighter(mo)
 			mo.flags2 = $ &~MF2_SLIDEPUSH
 			mo.colorized = false
@@ -121,9 +167,180 @@ addHook("PostThinkFrame", function ()
 			mo.flags2 = $|MF2_SLIDEPUSH
 			mo.colorized = true
 		end
+		local spr2 = mo.sprite2
+		local l_spr2 = mo.rakis_lastspr2
 		
-		if mo.type == MT_FANG and (mo.sprite == SPR_FANG or mo.sprite == SPR_PLAY) then
+		--lol
+		if (mo.momz*P_MobjFlip(mo) > 0)
+		and (mo.flags & (MF_NOCLIP|MF_NOCLIPHEIGHT|MF_NOCLIPTHING))
+		and (mo.health)
+			mo.flags = $ &~(MF_NOCLIP|MF_NOCLIPHEIGHT|MF_NOCLIPTHING)
+		end
+		if not mo.health
+		and not UseCloneFighter(mo)
+			mo.flags2 = $ &~MF2_DONTDRAW
+		end
+		
+		local frame
+		if (spr2 == SPR2_CNT1)
+		or (spr2 == SPR2_PAIN)
+			mo.sprite2 = SPR2_PAIN
+			frame = (leveltime / 2) % (skins[TAKIS_SKIN].sprites[SPR2_PAIN].numframes)
+		end
+		
+		if (spr2 == SPR2_FIRE)
+		and (l_spr2 ~= SPR2_FIRE)
+			S_StartSound(mo,sfx_shgnl)
+		elseif (l_spr2 == SPR2_FIRE)
+		and (spr2 ~= SPR2_FIRE)
+			P_KillMobj(
+				P_SpawnMobjFromMobj(mo, 0,0, FixedDiv(mo.height,mo.scale)/2, MT_TAKIS_SHOTGUN),
+				mo
+			)
+		end
+		
+		if mo.rakis_taunttime
+		and not (mo.rakis_delay)
+			mo.state = S_PLAY_TAKIS_SMUGASSGRIN
+			mo.frame = mo.rakis_tauntspecial and B or A
+			mo.rakis_taunttime = $ - 1
 			
+			if (mo.rakis_taunttime == 0)
+				mo.state = S_FANG_IDLE1
+			end
+		end
+		
+		if mo.rakis_delay then mo.rakis_delay = $ - 1 end
+		
+		if (mo.p_target and mo.p_target.valid)
+		and not (mo.p_target.health)
+		and not (mo.rakis_taunttime)
+		and P_IsObjectOnGround(mo)
+			mo.rakis_taunttime = 12
+			mo.rakis_delay = mo.rakis_taunttime + 1
+			mo.rakis_tauntspecial = P_RandomChance(FU/10)
+			S_StartSound(mo,sfx_tawhip)
+			
+		end
+		
+		if (mo.state == S_FANG_LOBSHOT0)
+			mo.state = S_FANG_FIRESTART1
+		end
+		
+		if mo.state >= S_FANG_BOUNCE1
+		and mo.state <= S_FANG_BOUNCE4
+			if not mo.rakis_bouncing
+				mo.rakis_spin = 9
+				mo.rakis_angle = mo.angle
+			end
+			mo.rakis_bouncing = true
+		else
+			mo.rakis_bouncing = false
+		end
+		
+		if mo.rakis_spin
+			mo.sprite2 = SPR2_NADO
+			mo.angle = mo.rakis_angle - (mo.rakis_spin*ANG30)
+			
+			afterimage(mo,mo)
+			
+			mo.rakis_spin = $ - 1
+			if (mo.rakis_spin == 0)
+				mo.angle = mo.rakis_angle
+			end
+		else
+			if mo.rakis_angle
+				mo.angle = mo.rakis_angle
+			end
+			mo.rakis_angle = nil
+			mo.rakis_spin = nil
+			
+			if mo.rakis_bouncing
+				if mo.momz*P_MobjFlip(mo) > 0
+					frame = A
+					mo.sprite2 = SPR2_JUMP
+				end
+				
+				afterimage(mo,mo)
+			else
+				if mo.sprite2 == SPR2_JUMP
+					mo.sprite2 = SPR2_FALL
+				end
+				
+				mo.afterimagecolor = 0
+			end
+		end
+		
+		if (spr2 == SPR2_MSC4)
+			mo.rollangle = $ - ANG2*2
+		else
+			if l_spr2 == SPR2_MSC4
+			or (l_spr2 == SPR2_TDED and P_IsObjectOnGround(mo))
+				S_StartSound(mo,sfx_altdi1)
+				S_StartSound(mo,sfx_smack)
+				S_StartSound(mo,sfx_s3k5d)
+				
+				P_StartQuake(10*FU, 15, {mo.x, mo.y, mo.z},
+					510*mo.scale
+				)
+				
+				for i = 0, 8
+					local radius = mo.scale*16
+					local fa = (i*ANGLE_45)
+					local mz = mo.scale
+					local dust = TakisSpawnDust(mo,
+						fa,
+						0,
+						P_RandomRange(-1,2)*mo.scale,
+						{
+							xspread = 0,
+							yspread = 0,
+							zspread = (P_RandomFixed()/2*((P_RandomChance(FU/2)) and 1 or -1)),
+							
+							thrust = 0,
+							thrustspread = 0,
+							
+							momz = P_RandomRange(0,1)*mo.scale,
+							momzspread = P_RandomFixed()*((P_RandomChance(FU/2)) and 1 or -1),
+							
+							scale = mo.scale,
+							scalespread = (P_RandomFixed()/2*((P_RandomChance(FU/2)) and 1 or -1)),
+							
+							fuse = 23+P_RandomRange(-2,3),
+						}
+					)
+					dust.momx = FixedMul(FixedMul(sin(fa),radius),mz)/2
+					dust.momy = FixedMul(FixedMul(cos(fa),radius),mz)/2
+				end
+				
+				if (mo.rollangle)
+				and not mo.rakis_killedme
+					P_SetObjectMomZ(mo, 10*FU)
+					mo.state = S_FANG_DIE2
+					mo.sprite2 = SPR2_TDED
+					mo.rakis_killedme = true
+				elseif mo.sprite2 == SPR2_TDED
+					mo.sprite2 = SPR2_MSC5
+				end
+			end
+			
+			mo.rollangle = 0
+		end
+		
+		if (spr2 == SPR2_SKID)
+			frame = B
+		else
+			S_StopSoundByID(mo, skins[TAKIS_SKIN].soundsid[SKSSKID])
+		end
+		
+		if frame ~= nil
+			mo.frame = ($ & ~FF_FRAMEMASK)|frame
+		end
+		
+		mo.rakis_lastspr2 = mo.sprite2
+		
+		if mo.type == MT_FANG and (mo.sprite == SPR_FANG or mo.sprite == SPR_PLAY)
+		and (leveltime == 0)
 			local oframe
 			if mo.sprite == SPR_FANG then
 				oframe = mo.frame & FF_FRAMEMASK
@@ -163,7 +380,6 @@ addHook("PostThinkFrame", function ()
 				frame = (leveltime / 2) % 2
 				if not mo.rakfang_pain then
 					S_StartAntonOw(mo)
-					--S_StartSound(mo, sfx_antow1 + P_RandomRange(0, 6))
 				end
 			elseif (oframe >= P and oframe <= Q) then
 				mo.sprite2 = SPR2_TBRD
@@ -265,6 +481,12 @@ addHook("PostThinkFrame", function ()
 				mo.sprite2 = SPR2_TDED
 			elseif oframe == W then
 				mo.sprite2 = SPR2_TDD3
+				--lul
+				/*
+				if true
+					mo.fuse = -1
+				end
+				*/
 			elseif oframe >= X or oframe <= Z then
 				mo.sprite2 = SPR2_STUN
 			end
@@ -308,20 +530,37 @@ addHook("PostThinkFrame", function ()
 			mo.rakfang_hasshotgun = shotgunnow
 			mo.frame = ($ & ~FF_FRAMEMASK) + frame
 			
+			--lol
+			if (mo.momz*P_MobjFlip(mo) > 0)
+			and (mo.flags & (MF_NOCLIP|MF_NOCLIPHEIGHT|MF_NOCLIPTHING))
+			and (mo.health)
+				mo.flags = $ &~(MF_NOCLIP|MF_NOCLIPHEIGHT|MF_NOCLIPTHING)
+			end
+			if not mo.health
+			and not UseCloneFighter(mo)
+				mo.flags2 = $ &~MF2_DONTDRAW
+			end
+			
 		end
 	end
 end)
 
 local swapped = false
+local count = 0
 --??? putting this in whitespace errors
-addHook("ThinkFrame", function ()
-	if not swapped then
-		TAKIS_BOSSCARDS.bossnames[MT_FANG] = "Rakis"
-		
-		states[S_FANG_DIE5].var1 = sfx_antjum
-		mobjinfo[MT_FANG].activesound = sfx_kc52
-		swapped = true
-	end
+addHook("ThinkFrame", do
+	if swapped then return end
+	if count < 5 then count = $ + 1; return end
+	
+	TAKIS_BOSSCARDS.bossnames[MT_FANG] = "Rakis"
+	
+	states[S_FANG_DIE5].var1 = sfx_antjum
+	mobjinfo[MT_FANG].activesound = sfx_none
+	
+	states[S_FANG_BOUNCE1].tics = 0
+	states[S_FANG_BOUNCE2].tics = 0
+	states[S_FANG_BOUNCE3].tics = 0
+	swapped = true
 end)
 
 function A_Boss5MakeJunk(actor, var1, var2)
@@ -345,6 +584,82 @@ function A_FireShot(actor, var1, var2)
 	
 	if actor.type == MT_FANG then
 		S_StartSound(actor, sfx_shgns)
+		
+		local bam = SpawnBam(actor)
+		P_MoveOrigin(bam,
+			actor.x + P_ReturnThrustX(nil, actor.angle, 20*actor.scale),
+			actor.y + P_ReturnThrustY(nil, actor.angle, 20*actor.scale),
+			actor.z + actor.height/4
+		)
+		bam.angle = actor.angle + ANGLE_90
+		bam.scale = $/2
+		
+		P_StartQuake(15*FU, 15, {actor.x, actor.y, actor.z},
+			510*actor.scale
+		)
+		
+		P_Thrust(actor, actor.angle, -actor.scale*2)
+	end
+end
+
+function A_Boss5Jump(actor, var1, var2)
+	super(actor, var1, var2)
+	
+	--make it look like rakis is clutch jumping
+	if actor.type == MT_FANG then
+		S_StartSoundAtVolume(actor,sfx_cltch2,255*3/5)
+		S_StartSoundAtVolume(actor,sfx_cltch3,133)
+		S_StartSoundAtVolume(actor,sfx_cltch4,179)
+		
+		local d1,d2
+		local ang = actor.angle
+		do
+			d1 = P_SpawnMobjFromMobj(actor, -20*cos(ang + ANGLE_45), -20*sin(ang + ANGLE_45), 0, MT_TAKIS_CLUTCHDUST)
+			d2 = P_SpawnMobjFromMobj(actor, -20*cos(ang - ANGLE_45), -20*sin(ang - ANGLE_45), 0, MT_TAKIS_CLUTCHDUST)
+			d1.angle = R_PointToAngle2(actor.x, actor.y, d1.x, d1.y) --- ANG5
+			d2.angle = R_PointToAngle2(actor.x, actor.y, d2.x, d2.y) --+ ANG5
+			
+			d1.state = S_TAKIS_CLUTCHDUST2
+			d2.state = S_TAKIS_CLUTCHDUST2
+		end
+		
+		for j = -1,1,2
+			for i = 0,TAKIS_NET.noeffects and 2 or P_RandomRange(2,4)
+				
+				local dust = TakisSpawnDust(actor,
+					ang+FixedAngle(45*FU*j+(P_RandomFixed()*((P_RandomChance(FU/2)) and 1 or -1))),
+					P_RandomRange(0,-50),
+					P_RandomRange(-1,2)*actor.scale,
+					{
+						--xspread = 0,--(P_RandomFixed()/2*((P_RandomChance(FU/2)) and 1 or -1)),
+						--yspread = 0,--(P_RandomFixed()/2*((P_RandomChance(FU/2)) and 1 or -1)),
+						zspread = (P_RandomFixed()*((P_RandomChance(FU/2)) and 1 or -1)),
+						
+						thrust = P_RandomRange(0,-10)*actor.scale,
+						thrustspread = (P_RandomFixed()*((P_RandomChance(FU/2)) and 1 or -1)),
+						
+						momz = (P_RandomRange(4,0)*i)*(actor.scale/2),
+						momzspread = ((P_RandomChance(FU/2)) and 1 or -1),
+						
+						scale = actor.scale,
+						scalespread = (P_RandomFixed()*((P_RandomChance(FU/2)) and 1 or -1)),
+						
+						fuse = 15+P_RandomRange(-5,5),
+					}
+				)
+			end
+		end
+		
+		actor.sprite2 = SPR2_NADO
+	end
+end
+
+function A_DoNPCPain(actor, var1, var2)
+	super(actor, var1, var2)
+	
+	if actor.type == MT_FANG
+	and (actor.state == S_FANG_DIE2 or not actor.health)
+		actor.momz = $*3
 	end
 end
 
@@ -354,7 +669,10 @@ local colorlist = {
 	SKINCOLOR_KETCHUP
 }
 
-addHook("MobjThinker", function (mo)
+addHook("MobjThinker", function(mo)
+	if not (mo.health) then return end
+	if (mo.state >= S_SMOKE1 and mo.state <= S_SMOKE5) then return end
+	
 	if mo.target and mo.target.valid and mo.target.type == MT_FANG then
 		if mo.sprite == SPR_CORK then
 			S_StopSound(mo)

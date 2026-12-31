@@ -10,27 +10,6 @@ local function choose(...)
 	return args[choice]
 end
 
-COM_AddCommand("takis_nostrafe", function(p)
-	if gamestate ~= GS_LEVEL
-		prn(p,"You can't use this right now.")
-		return
-	end
-	
-	if not (p.takistable)
-		prn(p,"You can't use this right now.")
-		return	
-	end
-	
-	if p.takistable.io.nostrafe
-		p.takistable.io.nostrafe = 0
-		prn(p,skins[TAKIS_SKIN].realname.." will now force strafing.")
-	else
-		p.takistable.io.nostrafe = 1
-		prn(p,skins[TAKIS_SKIN].realname.." will no longer force strafing.")
-	end
-	
-	TakisSaveStuff(p)
-end)
 COM_AddCommand("takis_nohappyhour", function(p)
 	if gamestate ~= GS_LEVEL
 		prn(p,"You can't use this right now.")
@@ -92,10 +71,10 @@ COM_AddCommand("takis_saveconfig", function(p,force)
 	
 	TakisSaveStuff(p,nil,force ~= nil)
 end)
-COM_AddCommand("takis_loadconfig", function(p)
+COM_AddCommand("takis_loadconfig", function(p,force)
 	p.takistable.io.loaded = false
 	p.takistable.io.loadwait = 25
-	TakisLoadStuff(p)
+	TakisLoadStuff(p,force ~= nil)
 end)
 
 local function GetPlayerHelper(pname)
@@ -135,11 +114,6 @@ COM_AddCommand("takis_dojumpscare", function(p,node,wega)
 		return	
 	end
 	*/
-	
-	if p.name == "Jisk"
-	and (p.takistable)
-		return
-	end
 
 	if not node
 		local list = {
@@ -533,38 +507,46 @@ COM_AddCommand("takis_debugio", function(p)
 	
 end,COM_ADMIN)
 
-COM_AddCommand("takis_deathsync", function(p, sig, altdisfx)
-	if sig ~= TAKIS_ACHIEVEMENTINFO.luasig
+COM_AddCommand("takis_toystuff", function(p,toy)
+	if gamestate ~= GS_LEVEL
+		prn(p,"You can't use this right now.")
 		return
 	end
 	
-	local me = p.mo
-	local takis = p.takistable
-	if not takis then return end
-	if not (me and me.valid) then return end
+	if not (p.takistable)
+		prn(p,"You can't use this right now.")
+		return	
+	end
 	
-	takis.altdisfx = tonumber(altdisfx)
-	if takis.altdisfx == 3
-		me.frame = A
-		me.sprite2 = SPR2_TDED
-		TakisFancyExplode(me,
-			me.x, me.y, me.z,
-			P_RandomRange(60,64)*me.scale,
-			40,
-			nil,
-			15,20
-		)
-		for i = 1, 6
-			A_BossScream(me,1,MT_SONIC3KBOSSEXPLODE)
+	if toy == nil then return end
+	
+	if (false)
+		prn(p,"You can't use this right now.")
+		return	
+	end
+	
+	toy = $:upper()
+	local takis = p.takistable
+	local realnum = _G["TOY_"..toy] or 0
+	if realnum ~= 0
+		if takis.io.toys & realnum == 0
+			print("need this")
+			if (p.rings - TAKIS_MISC.toyprices[realnum] < 0)
+				print("cant")
+				return
+			end
+			
+			p.rings = $ - TAKIS_MISC.toyprices[realnum]
+			takis.io.toys = $|realnum
 		end
-		S_StartSound(me,sfx_tkapow)
-		DoQuake(p,me.scale*8,10,8*me.scale)
-	elseif takis.altdisfx == 4
-		me.frame = A
-		me.sprite2 = SPR2_FASS
-		S_StartSound(me,sfx_takoww)
+		
+		if takis.toys & realnum
+			takis.toys = $ &~realnum
+		else
+			takis.toys = $|realnum
+		end
 	else
-		COM_BufInsertText(server,"kick "..#p..'"Consistency failure"')
+		prn(p,"Toy doesn't exist")
 	end
 end)
 

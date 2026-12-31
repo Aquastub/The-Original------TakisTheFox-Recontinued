@@ -55,7 +55,6 @@ if (rawget(_G, "customhud")) then
 
 	if (oldvers == false) then
 		-- Existing version is OK
-		TAKIS_FILESLOADED = $+1
 		return;
 	end
 	
@@ -688,5 +687,3 @@ function customhud.CustomNum(v, x, y, num, fontName, padding, flags, align, scal
 
 	return customhud.CustomFontString(v, x, y, str, fontName, flags, align, scale, color);
 end
-
-TAKIS_FILESLOADED = $+1

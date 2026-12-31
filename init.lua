@@ -3,7 +3,11 @@
 
 -- "Terrible Character..."
 
+local liteBuild = dofile("liteBuild.lua")
+local debugBuild = dofile("debugBuild.lua")
+
 rawset(_G, "TAKIS_DEBUG_HOOKS", false)
+rawset(_G, "TAKIS_HOOKS", {})
 
 local function dprint(...)
 	if not (TAKIS_DEBUG_HOOKS)
@@ -12,35 +16,105 @@ local function dprint(...)
 	print(...)
 end
 
-----FROM HERE TO SECOND ---- IS CODE WRITEN BY SAXASHITTER/LITERALLYMARIO/NICK
-local __addHook = addHook
 local at_file = "init.lua"
+local at_index = 0
+local __addHook = addHook
+local hooks = {}
+local time_sample = 2*TICRATE
 
-rawset(_G, "addHook", function(name, func, ...)
-	dprint("\x83TAKIS:\x80 Hook "..name.." added")
-	local filelocation = at_file
-	__addHook(name, function(...)
-		local first = getTimeMicros()
-		local val = {func(...)}
-		local second = getTimeMicros()
-		if (second-first) > 5000 then
-			dprint("\x83TAKIS:\x80 Hook "..name.." ran at higher rate than expected")
-			dprint("Location: "..filelocation)
-			dprint("Time taken (ms): "..tostring(second-first))
-			dprint("")
+if not devparm
+	rawset(_G, "addHook", function(name, func, ...)
+		dprint("\x83TAKIS:\x80 Hook "..name.." added")
+		local filelocation = at_file
+		local hook_id = at_index
+		dprint(filelocation,hook_id)
+		
+		/*
+		if not hooks[at_index]
+			hooks[at_index] = {
+				name = name,
+				func = func,
+				loc = filelocation
+			}
 		end
 		
-		return unpack(val)
-	end, ...)
-end)
+		local hook_id = at_index
+		local i = 0
+		for key,thishook in pairs(hooks)
+			if thishook == func
+				hook_id = i
+				break
+			else
+				i = $ + 1
+				continue
+			end
+		end
+		*/
+		
+		if TAKIS_HOOKS[hook_id] == nil
+			dprint("CREATE")
+			TAKIS_HOOKS[hook_id] = {
+				name = filelocation,
+				type = name,
+				
+				time = 0,
+				samples = {},
+				average = 0,
+				activity = 0,
+			}
+			dprint(TAKIS_HOOKS[hook_id])
+		end
+		
+		__addHook(name, function(...)
+			local first = getTimeMicros()
+			local val = {func(...)}
+			local second = getTimeMicros()
+			
+			local timetaken = second - first
+			if TAKIS_HOOKS[hook_id] ~= nil
+				TAKIS_HOOKS[hook_id].time = timetaken
+				
+				table.insert(TAKIS_HOOKS[hook_id].samples, timetaken)
+				local total_time = 0
+				for k, time in ipairs(TAKIS_HOOKS[hook_id].samples)
+					if k > time_sample
+						table.remove(TAKIS_HOOKS[hook_id].samples, 1)
+					end
+					
+					total_time = $ + time
+				end
+				if (total_time ~= 0)
+				and (#TAKIS_HOOKS[hook_id].samples ~= 0)
+					TAKIS_HOOKS[hook_id].average = (total_time / #TAKIS_HOOKS[hook_id].samples)
+				else
+					TAKIS_HOOKS[hook_id].average = 0
+				end
+				TAKIS_HOOKS[hook_id].activity = TICRATE
+			else
+				dprint("NO INDEX!!")
+			end
+			
+			
+			/*
+			if (timetaken) > 5000 then
+				dprint("\x83TAKIS:\x80 Hook "..name.." ran at higher rate than expected")
+				dprint("Location: "..filelocation)
+				dprint("Time taken (ms): "..tostring(timetaken))
+				dprint("")
+			end
+			*/
+			
+			return unpack(val)
+		end, ...)
+		at_index = $ + 1
+	end)
+end
 
-----
-
-rawset(_G, "TAKIS_ISDEBUG", true)
+rawset(_G, "TAKIS_ISDEBUG", debugBuild)
 --stuff not related to config, like achievements and whatnot
 rawset(_G, "TAKIS_USEOTHERIO", true)
 
-if (VERSION == 202) and (SUBVERSION < 12)
+if (VERSION == 202) and (SUBVERSION < 14)
 	local special = P_RandomChance(FRACUNIT/13)
 	local ticker = 0
 	
@@ -58,7 +132,7 @@ if (VERSION == 202) and (SUBVERSION < 12)
 		"Your version of \x82SRB2",
 		"is \x85outdated!",
 		"Please update to",
-		"\x82".."2.2.12+\x80!"
+		"\x82".."2.2.14+\x80!"
 	}
 	
 	local function dep(v)
@@ -160,7 +234,7 @@ rawset(_G, "takis_printwarning",function(p)
 		)	
 	else
 		CONS_Printf(p,"\x82This is free for anyone to host!\n"..
-			"Please send feedback and bug reports to \x83@luigibudd\x82 on Discord!"
+			"Please send feedback and bug reports to \x83@epixgamer3333333\x82 on Discord!"
 		)	
 	end
 	
@@ -174,23 +248,27 @@ local filetree = {
 	--libs
 	"libs/01-LUA_CustomHud.lua",
 	"libs/02-LUA_functions.lua",
-	"libs/03-LUA_achievements.lua",
+	"LITE-libs/03-LUA_achievements.lua",	--LITE
 	"libs/04-LUA_taunts.lua",
 	"libs/05-LUA_menu.lua",
-	"libs/06-LUA_happyhour.lua",
-	"libs/07-LUA_NFreeroam.lua",
-	"libs/08-LUA_Textboxes.lua",
-	"SPEC-libs/09-LUA_RakisOverFang.lua",
+	"libs/06-LUA_happyhour.lua",	--LITE
+	"LITE-libs/07-LUA_NFreeroam.lua",	--LITE
+	"LITE-libs/08-LUA_Textboxes.lua",	--LITE
+	"LITE-SPEC-libs/09-LUA_RakisOverFang.lua",	--LITE
+	"libs/11-LUA_hooklib.lua",
 	
 	--objects
-	"objects/01-LUA_shotgun.lua",
-	"objects/02-LUA_heartcards.lua",
-	"objects/03-LUA_metaldetector.lua",
+	--objects/						--LITE
+	--DO NOT PACKAGE INTO FINAL RELEASE!!
+	"DEBUG-objects/01-LUA_shotgun.lua",
+	"LITE-objects/02-LUA_heartcards.lua",
+	"LITE-objects/03-LUA_metaldetector.lua",
+	--except this, we need flingsolids to respawn
 	"objects/04-LUA_thokspawner.lua",
-	"objects/05-LUA_crates.lua",
-	"objects/06-LUA_dummy.lua",
-	"objects/07-LUA_broly.lua",
-	--"DEBUG-objects/08-LUA_gimmicks.lua",
+	"LITE-objects/05-LUA_crates.lua",
+	"LITE-objects/06-LUA_dummy.lua",
+	"LITE-objects/07-LUA_broly.lua",
+	"DEBUG-objects/08-LUA_gimmicks.lua",
 	
 	"02-LUA_io.lua",
 	"03-LUA_main.lua",
@@ -199,12 +277,12 @@ local filetree = {
 	"07-LUA_hud.lua",
 	"08-LUA_misc.lua",
 	"09-LUA_compat.lua",
-	"10-LUA_kart.lua",
+	"10-LUA_kart.lua",				--LITE
 	"11-LUA_makestuff.lua",
 	"12-LUA_events.lua",
-	"13-LUA_bosshud.lua",
+	"LITE-13-LUA_bosshud.lua",			--LITE
 	
-	"libs/10-LUA_TextboxHud.lua",
+	"LITE-libs/10-LUA_TextboxHud.lua",	--LITE
 }
 rawset(_G, "TAKIS_FILESLOADED", 0)
 rawset(_G, "TAKIS_NUMFILES", #filetree)
@@ -212,8 +290,20 @@ rawset(_G, "TAKIS_NUMFILES", #filetree)
 --the file stuff
 --execute files
 for k,v in ipairs(filetree)
-	at_file = v
 	
+	if (string.sub(v,1,4) == "DNU-") then
+		print("Skipped file "..v.."\n")
+		TAKIS_NUMFILES = $-1
+		continue
+	end
+	
+	if (string.sub(v,1,5) == "LITE-") then
+		if liteBuild
+			TAKIS_NUMFILES = $-1
+			continue
+		end
+		v = string.sub(v,6)
+	end
 	if (string.sub(v,1,5) == "SPEC-") then
 		--??
 		if input.gameControlDown(GC_TOSSFLAG)
@@ -231,11 +321,16 @@ for k,v in ipairs(filetree)
 		v = string.sub(v,7)
 	end
 	
-	if (string.sub(v,1,4) == "DNU-") then
-		print("Skipped file "..v.."\n")
+	--dont count these ones
+	if (v == "libs/01-LUA_CustomHud.lua")
+	or (v == "libs/11-LUA_hooklib.lua")
+		dofile(v)
 		TAKIS_NUMFILES = $-1
+		print('Done file "'..v..'" ('..TAKIS_FILESLOADED..')\n')
 		continue
 	end
+	
+	at_file = v
 	
 	local old_done = TAKIS_FILESLOADED
 	local bool,result = pcall(dofile,v)
@@ -245,11 +340,9 @@ for k,v in ipairs(filetree)
 			result = result
 		})
 	end
-	--print(bool,result)
 	
 	print('Done file "'..v..'" ('..TAKIS_FILESLOADED..')\n')
 end
-
 takis_printdebuginfo()
 
 if TAKIS_FILESLOADED ~= TAKIS_NUMFILES
@@ -260,13 +353,16 @@ if TAKIS_FILESLOADED ~= TAKIS_NUMFILES
 		local file = v.name
 		print('\x85 * Expected file \x80"'..file..'"\x85 to complete, but got an error instead.')
 		if v.result ~= nil
-		print("\x85 @ -> "..v.result)
+		print("\x85 @ -> \x82"..v.result)
 		end
 	end
 	print('')
 end
 
---saxa
-rawset(_G, "addHook", __addHook)
+if not devparm
+	rawset(_G, "addHook", __addHook)
+else
+	print("\x83-debug detected, cannot use debughooks command.")
+end
 
 takis_printwarning()

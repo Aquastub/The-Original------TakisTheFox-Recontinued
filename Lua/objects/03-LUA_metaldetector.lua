@@ -3,6 +3,29 @@
 	
 */
 
+SafeFreeslot("MT_TAKIS_METALDETECTOR")
+SafeFreeslot("S_TAKIS_METALDETECTOR")
+states[S_TAKIS_METALDETECTOR] = {
+	sprite = SPR_SHGN,
+	frame = C,
+	tics = -1,
+	nextstate = S_TAKIS_METALDETECTOR,
+}
+
+mobjinfo[MT_TAKIS_METALDETECTOR] = {
+	--$Name Metal Detector
+	--$Sprite SHGNC0
+	--$Category Takis Stuff
+	doomednum = 7004,
+	spawnstate = S_TAKIS_METALDETECTOR,
+	deathstate = S_TAKIS_METALDETECTOR,
+	spawnhealth = 1000,
+	activesound = sfx_gbeep,
+	height = 140*FRACUNIT,
+	radius = 32*FRACUNIT,
+	flags = MF_SLIDEME|MF_SPECIAL|MF_NOGRAVITY
+}
+
 addHook("TouchSpecial",function(door,mo)
 	if not (mo and mo.valid) then return true end
 	if not (door and door.valid) then return true end
@@ -125,6 +148,7 @@ addHook("MobjThinker",function(door)
 		
 		P_RemoveMobj(thok)
 	end
+	if (twodlevel or door.flags2 & MF2_TWOD) then cullout = false; end
 	
 	if cullout
 		delete3d(door)

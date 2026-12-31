@@ -20,14 +20,10 @@ local ranktonum = {
 }
 
 local function notinlevel()
-	if not isdedicatedserver
+	if not (isserver and isdedicatedserver)
 		return gamestate ~= GS_LEVEL
 	else
-		if (p == server)
-			return false
-		else
-			return gamestate ~= GS_LEVEL
-		end
+		return false
 	end
 	return false
 end
@@ -185,6 +181,21 @@ COM_AddCommand("reshield", function(p,sh,hp)
 	end
 
 	if sh == nil
+		prn(p, "reshield <shieldname> [<arg2>]")
+		prn(p, "shieldnames:")
+		prn(p, "n	- none")
+		prn(p, "p	- pity")
+		prn(p, "w	- whirlwind")
+		prn(p, "a	- armageddon")
+		prn(p, "pk	- pink")
+		prn(p, "e	- elemental")
+		prn(p, "m	- attraction")
+		prn(p, "fa	- flame")
+		prn(p, "b	- bubble")
+		prn(p, "t	- thunder")
+		prn(p, "ff	- fireflower")
+		prn(p, "f	- force <arg2 = hp [0-255]>")
+		prn(p, "set <shieldname> to setbits for more options")
 		return
 	end
 	
@@ -203,6 +214,7 @@ COM_AddCommand("reshield", function(p,sh,hp)
 			else
 				P_RemoveShield(p)
 				shield = SH_NONE
+				p.powers[pw_shield] = $ &~SH_STACK
 			end
 			P_SwitchShield(p,shield)
 			if sh == "ff"
@@ -362,11 +374,13 @@ COM_AddCommand("kart", function(p,mine,idk)
 	
 	local aval = TAKIS_NET.allowkarters
 	if not aval
+		/*
 		if not (p.takistable.license.haslicense)
 		or not (p == server or IsPlayerAdmin(p))
 			prn(p,"Unknown command 'kart'")	--lmao
 			return	
 		end
+		*/
 		
 		if (gametype == GT_SAXAMM)
 			prn(p,"Karts are restricted in this gamemode.")
@@ -374,10 +388,12 @@ COM_AddCommand("kart", function(p,mine,idk)
 		end
 	end
 	
+	/*
 	if not (p.takistable.license.haslicense)
 		prn(p,"Unknown command 'kart'")
 		return
 	end
+	*/
 	
 	if not (p.mo and p.mo.valid and p.mo.health)
 		prn(p,"You can't use this right now.")
@@ -500,7 +516,8 @@ end,COM_ADMIN)
 
 COM_AddCommand("killme",function(p,type)
 	if notinlevel()
-		CONS_Printf(p,"You can't use this right now.")
+		prn(p,"You can't use this right now.")
+		return
 	end
 	
 	if type == nil then return end
@@ -539,7 +556,36 @@ COM_AddCommand("reinvuln", function(p,tics,flags)
 	p.powers[pw_invulnerability] = tics
 end,COM_ADMIN)
 
-COM_AddCommand("freeroam",NiGHTSFreeroam,COM_ADMIN)
+COM_AddCommand("reshoes", function(p,tics,flags)
+	if notinlevel()
+		prn(p,"You can't use this right now.")
+		return
+	end
+	
+	if tics == nil
+		return
+	end
+	
+	if flags == nil
+		flags = 0
+	end
+	
+	flags = abs(tonumber($)) or 0
+	
+	tics = abs(tonumber($)) or 0
+	
+	if (flags & 1 == 1)
+		tics = $*TR
+	elseif (flags & 2 == 2)
+		tics = $*60*TR
+	end
+	
+	p.powers[pw_sneakers] = tics
+end,COM_ADMIN)
+
+if NiGHTSFreeroam
+	COM_AddCommand("freeroam",NiGHTSFreeroam,COM_ADMIN)
+end
 
 COM_AddCommand("spheres", function(p, num)
 	if notinlevel()
@@ -725,78 +771,19 @@ COM_AddCommand("prhappyhour", function(p)
 	print("candoshit: "..tostring( HH_CanDoHappyStuff(p) ))
 end,COM_ADMIN)
 
-/*
-COM_AddCommand("spb", function(p,node,allowself,speed)
-	if notinlevel()
-		prn(p,"You can't use this right now.")
-		return
-	end
-	
-	local thok = P_SpawnMobj(0,0,0,MT_THOK)
-	local realmo = (p.realmo or thok)
-	local targetmo = TAKIS_NET.scoreboard[1].realmo
-	
-	local spb = P_SpawnMobjFromMobj(realmo,
-		-140*cos(realmo.angle),
-		-140*sin(realmo.angle),
-		0,MT_TAKIS_BOMBLMAO)
-	spb.parent = p
-	spb.tracer = realmo
-	--P_SetOrigin(spb,0,0,0)
-	
-	if speed == nil then speed = 48*FU end
-	speed = L_DecimalFixed($)
-	print(string.format("%f",speed))
-	
-	if node ~= nil
-		local p2 = GetPlayer(p,node)
-		if p2
-			
-			if not (p2.mo.health)
-				prn(p,"This person is already dead, sending to 1st place...")
-			else
-				targetmo = p2.realmo
-			end
-			
-		end
-	end
-	
-	if targetmo == realmo
-	and not allowself
-		prn(p,"This would've sent to you. Add true to the end of the command to allow this.")
-		P_RemoveMobj(spb)
-		return
-	end
-	
-	spb.target = targetmo
-	spb.movedir = R_PointToAngle2(spb.x,spb.y, targetmo.x,targetmo.y)
-	for p in players.iterate
-		if p.realmo ~= targetmo
-			S_StartSound(spb,sfx_kc57,p)
-		else
-			S_StartSound(nil,sfx_kc57,p)
-		end
-	end
-	spb.myspeed = speed
-	
-	prn(p,"Sent out SPB to "..targetmo.player.name)
-end,COM_ADMIN)
-*/
-
+--[[
 local DBG_FREEZEMO = (1<<0)
 local DBG_FREEZEPMO = (1<<1)
 
 COM_AddCommand("freezemo", function(p,player)
-	if notinlevel()
-		prn(p,"You can't use this right now.")
-		return
-	end
-	
 	local pcount = 0
 	for player in players.iterate
 		pcount = $+1
 	end
 	
+	prn(p,"Usage: freezemo <arg>")
+	prn(p,'		if arg is "disable", the freeze thinker will be toggled on or off.')
+	prn(p,"		if arg isn't blank, the command will freeze player mobjs as well.")	
 	if (pcount > 1 and not TAKIS_FREEZEDBG)
 		prn(p,"You can't use this in netgames.")
 		return
@@ -824,6 +811,7 @@ COM_AddCommand("freezemo", function(p,player)
 	end
 	
 end,COM_ADMIN)
+]]
 
 /*
 COM_AddCommand("dobonus", function(p,bonust)
@@ -875,7 +863,7 @@ COM_AddCommand("spawnmobj", function(p,type,aiming,offset)
 	
 	local mobjtype = nil
 	if offset == nil then offset = "50" end
-	local soffset = L_DecimalFixed(offset)
+	local soffset = tofixed(offset)
 	--if soffset == 0 then soffset = 50*FU end
 	soffset = FixedMul($,me.scale)
 	
@@ -954,6 +942,7 @@ COM_AddCommand("tpto", function(p,node)
 		end
 		
 		me.momz = 0
+		me.reactiontime = 2
 		P_SetOrigin(me,mo.x,mo.y,mo.z)
 	end
 end,COM_ADMIN)
@@ -1040,7 +1029,7 @@ COM_AddCommand("brolyki", function(p, tics, scalemul)
 	end
 	tics = abs($)
 	
-	scalemul = L_DecimalFixed($)
+	scalemul = tofixed($)
 	if scalemul == 0
 	or scalemul == nil
 		scalemul = FU
@@ -1081,11 +1070,6 @@ end,COM_ADMIN)
 */
 
 COM_AddCommand("doas", function(p,node,...)
-	if notinlevel()
-		prn(p,"You can't use this right now.")
-		return
-	end
-	
 	if node == nil
 		prn(p,"doas <player name/node> <command1, command2, ...>.")
 		prn(p,"	-Executes any commands as a player. Accepts spaces.")
@@ -1112,34 +1096,13 @@ COM_AddCommand("doas", function(p,node,...)
 	end
 end,COM_ADMIN)
 
-/*
-COM_AddCommand("bumperlol", function(p)
-	if notinlevel()
-		prn(p,"You can't use this right now.")
-		return
-	end
-	
-	local craw = P_SpawnMobjFromMobj(p.mo,
-		P_ReturnThrustX(nil,p.realmo.angle,100*p.mo.scale) + p.realmo.momx,
-		P_ReturnThrustY(nil,p.realmo.angle,100*p.mo.scale) + p.realmo.momy,
-		0,
-		MT_TAKIS_BUMPERLMAO
-	)
-	craw.flags = $|MF_SLIDEME
-	craw.angle = p.realmo.angle
-	P_Thrust(craw,craw.angle,64*craw.scale + FixedHypot(p.realmo.momx,p.realmo.momy))
-	S_StartSound(p.realmo,sfx_kc5b)
-	S_StartSound(p.realmo,sfx_s3k51)
-end,COM_ADMIN)
-*/
-
 COM_AddCommand("rescale", function(p, scalemul)
 	if notinlevel()
 		prn(p,"You can't use this right now.")
 		return
 	end
 	
-	scalemul = L_DecimalFixed($)
+	scalemul = tofixed($)
 	if scalemul == 0
 	or scalemul == nil
 		scalemul = FU
@@ -1151,16 +1114,54 @@ COM_AddCommand("rescale", function(p, scalemul)
 end,COM_ADMIN)
 
 COM_AddCommand("debughooks",function(p)
-	if notinlevel()
-		CONS_Printf(p,"You can't use this right now.")
-	end
-	
 	TAKIS_DEBUG_HOOKS = not $
 	
 	prn(p,"Hook time debugging has been turned "..(TAKIS_DEBUG_HOOKS and "on" or "off"))
 	
-end,COM_ADMIN)
+end,COM_LOCAL)
 
+COM_AddCommand("desynch",function(p)
+	P_Thrust(p.realmo,p.realmo.angle,19*FU)
+	
+	COM_BufInsertText(server, 'csay "'..p.name..' is asking for desynch..."')
+end,COM_LOCAL)
+
+local function K_HitlagColorValue(RGBA_color)
+	local _,_,lumen = color.rgbToHsl(RGBA_color)
+	/*
+	RGBA_color = string.sub($,2)
+	RGBA_color = tonumber($, 16)
+	*/
+	
+	lumen = 255 - $
+	lumen = (($ - 128) * 2) + 128
+	
+	lumen = clamp(0,$,255)
+	return lumen
+end
+
+COM_AddCommand("create_hitlag_translation",function(p)
+	Tprtable("color",color)
+	
+	local work = ""
+	for i = 0,255
+		local RGBA_color = color.paletteToRgb(i)
+		local v = K_HitlagColorValue(RGBA_color)
+		v = (255 - $)/8
+		
+		work = $ .. (i..":"..i.."="..v..":"..v)
+		print(i.." : "..v)
+		
+		if i ~= 255
+			work = $..'", "'
+		end
+	end
+	print('"'..work..'"')
+	
+end,COM_LOCAL)
+
+--[[
+local messagesent = false
 addHook("ThinkFrame",do
 	local pcount = 0
 	for player in players.iterate
@@ -1170,7 +1171,9 @@ addHook("ThinkFrame",do
 	if (pcount > 1 and not TAKIS_FREEZEDBG) then return end
 	if TAKIS_FREEZEDBG == -1 then return end
 	
+	local time = getTimeMicros()
 	for mo in mobjs.iterate()
+		if not (mo and mo.valid) then continue end
 		
 		if TAKIS_FREEZEDBG
 			if (mo.player and mo.player.valid) and not (TAKIS_FREEZEDBG & DBG_FREEZEPMO) then continue end
@@ -1189,7 +1192,21 @@ addHook("ThinkFrame",do
 		
 	end
 	
+	if getTimeMicros() - time >= 8000
+	and not messagesent
+		
+		local p = consoleplayer
+		if (p and p.valid)
+		and (p == server or IsPlayerAdmin(p))
+			prn(p,"\x85The freeze thinker for this level is lagging quite a bit, turn it off with \x82".."freezemo disable")
+		end
+		
+		messagesent = true
+	else
+		messagesent = false
+	end
 end)
+]]
 
 /*
 COM_AddCommand("_gmodify", function(p,gdex,value,vty)

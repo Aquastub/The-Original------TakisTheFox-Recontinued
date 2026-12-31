@@ -55,13 +55,30 @@ local constlist = {}
 local pnk = "\x8E"
 local wht = "\x80"
 
+local function enumflags(prefix, ...)
+	local work = {...}
+	
+	for k,enum in ipairs(work)
+		local val = 1<<(k-1)
+		assert(val ~= -1,"\x85Ran out of bits for "..prefix.."! (k="..k..")\x80")
+		
+		rawset(_G,prefix..enum,val)
+		print("Enummed "..prefix..""..enum.." ("..val..")")
+		table.insert(constlist,{prefix..""..enum,val})
+	end
+end
+
+local ORIG_FRICTION		=	(232 << (FRACBITS-8)) --this should really be exposed...
+rawset(_G, "ORIG_FRICTION", ORIG_FRICTION)
+table.insert(constlist,{"ORIG_FRICTION",ORIG_FRICTION})
+
 rawset(_G, "TR", TICRATE)
 table.insert(constlist,{"TR",TICRATE})
 
 rawset(_G, "TAKIS_FREEZEDBG", 0)
 
 rawset(_G, "TAKIS_DEBUGFLAG", 0)
-local dbgflags = {
+enumflags("DEBUG_",
 	"BUTTONS",
 	"STATE",
 	"ACH",
@@ -78,16 +95,10 @@ local dbgflags = {
 	"KART",
 	"CONFIG",
 	"NOHUD",
-	"NOPTSRHH",
-}
-for k,v in ipairs(dbgflags)
-	local val = 1<<(k-1)
-	assert(val ~= -1,"\x85Ran out of bits for DEBUG_! (k="..k..")\x80")
-	rawset(_G,"DEBUG_"..v,val)
-	print("Enummed DEBUG_"..v.." ("..val..")")
-	table.insert(constlist,{"DEBUG_"..v,val})
-end
+	"NOPTSRHH"
+)
 
+--TODO: remove these entirely
 --these arent really used so theres no point in verifying these
 local ioflags = {
 	"ACH",
@@ -206,7 +217,7 @@ for k,v in ipairs(hurtmsgenum)
 	table.insert(constlist,{"HURTMSG_"..v,val})
 end
 
-local noabflags = {
+enumflags("NOABIL_",
 	"CLUTCH",
 	"HAMMER",
 	"DIVE",
@@ -217,14 +228,17 @@ local noabflags = {
 	"THOK",
 	"AFTERIMAGE",	--i wouldnt really call afterimages an ability
 	"MOBILETAUNT",
-	"TRANSFO",		--disallow transfos gained from damage
-}
-for k,v in ipairs(noabflags)
-	local val = 1<<(k-1)
-	rawset(_G,"NOABIL_"..v,val)
-	print("Enummed NOABIL_"..v.." ("..val..")")
-	table.insert(constlist,{"NOABIL_"..v,val})
-end
+	"TRANSFO"		--disallow transfos gained from damage
+)
+
+--lol
+enumflags("TOY_",
+	"HAT",
+	"SHUTTER",
+	"SUNGLASSES",
+	"TV"
+)
+
 --anything that uses spin
 rawset(_G,"NOABIL_SPIN",NOABIL_CLUTCH|NOABIL_HAMMER|NOABIL_SHOTGUN|NOABIL_WAVEDASH)
 table.insert(constlist,{"NOABIL_SPIN",NOABIL_CLUTCH|NOABIL_HAMMER|NOABIL_SHOTGUN|NOABIL_WAVEDASH})
@@ -233,7 +247,7 @@ table.insert(constlist,{"NOABIL_SPIN",NOABIL_CLUTCH|NOABIL_HAMMER|NOABIL_SHOTGUN
 rawset(_G,"NOABIL_ALL",NOABIL_SPIN|NOABIL_SLIDE|NOABIL_SHIELD|NOABIL_DIVE|NOABIL_MOBILETAUNT)
 table.insert(constlist,{"NOABIL_ALL",NOABIL_SPIN|NOABIL_SLIDE|NOABIL_SHIELD|NOABIL_DIVE|NOABIL_MOBILETAUNT})
 
-local transfoenum = {
+enumflags("TRANSFO_",
 	"SHOTGUN",
 	"PANCAKE",
 	"BALL",
@@ -241,15 +255,10 @@ local transfoenum = {
 	"TORNADO",
 	"FIREASS",
 	"KART",
-	"METAL",
-}
-for k,v in ipairs(transfoenum)
-	local val = 1<<(k-1)
-	rawset(_G,"TRANSFO_"..v,val)
-	print("Enummed TRANSFO_"..v.." ("..val..")")
-	table.insert(constlist,{"TRANSFO_"..v,val})
-end
+	"METAL"
+)
 
+--kart
 rawset(_G,"CR_TAKISKART",20)
 table.insert(constlist,{"CR_TAKISKART",20})
 
@@ -261,6 +270,13 @@ rawset(_G,"SPINOUT_BIGTUMBLE",	(1<<2))
 table.insert(constlist,{"SPINOUT_BIGTUMBLE",(1<<2)})
 rawset(_G,"SPINOUT_STUMBLE",	(1<<3))
 table.insert(constlist,{"SPINOUT_STUMBLE",	(1<<3)})
+
+enumflags("VIEWSTYLE_",
+	"DOOM",
+	"SLINGER",
+	"CONSUMABLE"
+)
+
 
 --spike stuff according tro source
 -- https://github.com/STJr/SRB2/blob/a4a3b5b0944720a536a94c9d471b64c822cdac61/src/p_map.c#L838
@@ -297,6 +313,7 @@ rawset(_G, "TAKIS_NET", {
 	numdestroyables = 0,
 	partdestroy = 0,
 	maxpostcount = 0,
+	lastpostcount = 0,
 	metalsonics = {},
 	ideyadrones = {},
 	dronepos = {0,0,0},
@@ -319,6 +336,7 @@ rawset(_G,"TAKIS_MISC",{
 	stagefailed = true,
 	cardbump = 0,
 	lastbump = 0,
+	lastbeatscript = -1,
 	
 	--DONT change to happy hour if the song is any one of these
 	specsongs = {
@@ -375,9 +393,11 @@ rawset(_G,"TAKIS_MISC",{
 		["black core zone 1"] = true,
 		["pipe towers zone"] = true,
 		["haunted heights zone"] = true,
-		-- do you REALLY wanna back track these 2?
+		-- do you REALLY wanna backtrack these 2?
 		["aerial garden zone"] = true,
 		["azure temple zone"] = true,
+		--we'll miss you, techno legacy
+		["final demo zone"] = true,
 		
 		--oldc shit
 		["hub"] = true,
@@ -403,9 +423,11 @@ rawset(_G,"TAKIS_MISC",{
 	--this is pretty badass
 	forcenohhmusic = {
 		["egg satellite zone"] = true,
+		["final demo zone"] = true,
 	},
 	forcenohhendmusic = {
 		["egg satellite zone"] = true,
+		["final demo zone"] = true,
 	},
 	forcenofallout = {
 		--all bossmaps dont allow fall out
@@ -413,8 +435,25 @@ rawset(_G,"TAKIS_MISC",{
 		["black core zone 1"] = true,
 		["black core zone 2"] = true,
 		["black core zone 3"] = true,
-		["aerial garden"] = true,	--lmao
+		["aerial garden zone"] = true,	--lmao
 	},
+	forcereversehh = {
+		--["final demo zone"] = true,
+	},
+	
+	/*
+	"HAT",
+	"SHUTTER",
+	"SUNGLASSES",
+	"TV"
+	*/
+	toyprices = {
+		[TOY_HAT] = 10,
+		[TOY_SHUTTER] = 10,
+		[TOY_SUNGLASSES] = 10,
+		[TOY_TV] = 10,
+	},
+	boss_thinkers = {}
 })
 
 rawset(_G,"TAKIS_BOSSCARDS",{
@@ -430,6 +469,9 @@ rawset(_G,"TAKIS_BOSSCARDS",{
 		[MT_METALSONIC_BATTLE] = "Metal Sonic",
 		[MT_CYBRAKDEMON] = "Brak Eggman",
 		[MT_BLACKEGGMAN] = "Brak Eggman",
+		
+		--promoted to vanilla status
+		[MT_OLDK] = "Ugly Knux",
 	},
 	addonbosses = {
 		--mrce
@@ -462,7 +504,6 @@ rawset(_G,"TAKIS_BOSSCARDS",{
 		MT_STRAYBOLTS_BOSS = "Stray-Bolts",
 		MT_THOKBOSS = "Thok",
 		MT_SANDSUB_326 = "Sand Sub",
-		MT_OLDK = "Ugly Knux",
 		MT_FROSTBURN = "Frostburn",
 		MT_EGGZAP = "Egg Zap",
 		MT_REKNUCKLES = "Knuckles",
@@ -534,6 +575,9 @@ rawset(_G,"TAKIS_BOSSCARDS",{
 		MT_EGGZAP = "EGG",
 		*/
 	},
+	
+	--"BossThinker" replacement
+	boss_thinkers = {},
 })
 
 rawset(_G,"TAKIS_MUGSHOTS",{
@@ -565,7 +609,8 @@ table.insert(constlist,{"TAKIS_HAMMERDISP",FixedMul(52*FU,9*FU/10)})
 rawset(_G, "TakisInitTable", function(p)
 	--why print?
 	CONS_Printf(p,"\x86"+"Initializing Takis' table...")
-
+	
+	local me = p.realmo
 	p.takistable = {
 		--buttons
 		jump = 0,
@@ -581,6 +626,7 @@ rawset(_G, "TakisInitTable", function(p)
 		weaponnext = 0,
 		weaponprev = 0,
 		
+		--release varients
 		jump_R = 0,
 		use_R = 0,
 		tossflag_R = 0,
@@ -600,9 +646,12 @@ rawset(_G, "TakisInitTable", function(p)
 		clutchcombo = 0,
 		clutchcombotime = 0,
 		clutchtime = 0,
+		clutchgood = 0,
+		clutchmisfire = 0,
 		clutchingtime = 0,
 		clutchspamcount = 0,
 		clutchspamtime = 0,
+		clutchnights = 0,
 		afterimaging = 0,
 		beingcrushed = false,
 		slidetime = 0,
@@ -644,12 +693,13 @@ rawset(_G, "TakisInitTable", function(p)
 		recovwait = 0,
 		dropdashstale = 0,
 		dropdashstaletime = 0,
-		lastmap = 1,
+		lastmap = -1,
 		lastgt = 0,
 		lastskincolor = 0,
 		lastdestroyed = 0,
 		lastemeralds = 0,
 		lastss = 0,
+		lastbumper = 0,
 		lastpos = {
 			x = p.realmo.x,
 			y = p.realmo.y,
@@ -670,6 +720,7 @@ rawset(_G, "TakisInitTable", function(p)
 		lastangle = p.cmd.angleturn << 16,
 		lastaiming = p.cmd.aiming,
 		lastexiting = 0,
+		lastweapondelay = 0,
 		--would make more sense to have these 2 in the io table
 		achfile = 0,
 		--if non-zero, wait until TAKIS_NET.achtime is 0
@@ -684,6 +735,7 @@ rawset(_G, "TakisInitTable", function(p)
 		resettingtoslide = false,
 		--NIGHT SEX PLODE!?!?!?
 		nightsexplode = false,
+		nightstime = 0,
 		bashtime = 0,
 		bashtics = 0,
 		bashcooldown = false,
@@ -696,12 +748,14 @@ rawset(_G, "TakisInitTable", function(p)
 		prevz = 0,
 		ballretain = 0,
 		balldrift = 0,
+		ballhits = 0,
 		timeshit = 0,
 		totalshit = 0,
 		spiritlist = {},
 		fireasssmoke = 0,
 		fireasstime = 0,
 		fireasscolor = SKINCOLOR_GREEN,
+		fireassair = false,
 		fireballtime = 0,
 		starman = false,
 		coyote = 5,
@@ -733,6 +787,7 @@ rawset(_G, "TakisInitTable", function(p)
 		skidforcetime = 0,
 		nfreeroamarrow = nil,
 		deadtimer = 0,
+		dead = false,
 		freezedeath = false,
 		lastweapon = 0,
 		currentweapon = 0,
@@ -745,6 +800,9 @@ rawset(_G, "TakisInitTable", function(p)
 		stairjank = 0,
 		steppeddown = 0,
 		bashspin = 0,
+		nadotime = 0,
+		clutchspin = 0,
+		bashendangle = nil,
 		waittics = 0,
 		waitframe = A,
 		laststate = S_PLAY_STND,
@@ -752,8 +810,16 @@ rawset(_G, "TakisInitTable", function(p)
 		screaming = 0,
 		clutchfirefx = 0,
 		frictionfreeze = 0,
+		current_friction = p.realmo.friction,
+		frictionremove = 0,
 		lastafterimaging = false,
 		skidframe = -1,	--A for regular, B for hammer
+		fantime = 0,
+		fanning = 0,
+		--if your shield button ISNT mapped to your spin button,
+		--youll keep the c2 shield abilities
+		usec2shield = false,
+		waterrunfxtime = 0,
 		
 		kart = {
 			ringspaid = 0,
@@ -804,6 +870,8 @@ rawset(_G, "TakisInitTable", function(p)
 		tauntcancel = false,
 		
 		hammerblastdown = 0,
+		--tics up everytime you go upwards for failsafe
+		hammerblastup = 0,
 		hammerblastwentdown = false,
 		hammerblastjumped = 0,
 		hammerblastgroundtime = 0,
@@ -875,6 +943,7 @@ rawset(_G, "TakisInitTable", function(p)
 			minhud = 0, --guess what this one does, you wont believe it
 			laggymodel = 1,	--dont colorshift if laggy model
 			autosave = 1,
+			toys = 0,
 		},
 		license = {
 			haslicense = false,
@@ -972,52 +1041,25 @@ rawset(_G, "TakisInitTable", function(p)
 			[HURTMSG_BALL] = {text			= "tumble",				tics = 0},
 			[HURTMSG_NADO] = {text 			= "Tornado Spin",		tics = 0},
 		},
-		--[[
-		bonuses = {
-			["shotgun"] = {
-				tics = 0, 
-				score = 0,
-				text = "Shotgun"
-			},
-			["ultimatecombo"] = {
-				tics = 0, 
-				score = 0,
-				text = "\x82Ultimate Combo\x80"
-			},
-			["happyhour"] = {
-				tics = 0, 
-				score = 0,
-				text = "\x85Happy Hour trigger\x80"
-			},
-			cards = {},
-			/*
-			["heartcard"] = {
-				tics = 0, 
-				score = 0,
-				text = pnk.."Heart Card"
-			}
-			*/
-		},
-		]]--
 		--LITERALLY just hitlag 2 LMAO
 		freeze = {
 			tics = 0,
 			momentum = {0,0,0},
-			sprites = {S_PLAY_STND,SPR2_STND,A},
+			sprites = {S_PLAY_STND, SPR2_STND, A},
 			angle = 0,
 			set = false
 		},
-		/*
-		hitlag = {
-			tics = 0,
-			speed = 0,
-			momz = 0,
-			angle = 0,
-			frame = 0,
-			sprite2 = 0,
-			pflags = 0,
+		railing = {
+			new = {
+				x = me.x,
+				y = me.y,
+				z = me.z,
+			},
+			x = me.x,
+			y = me.y,
+			z = me.z,
 		},
-		*/
+		toys = 0,
 		
 		shotgunned = false,
 		--the shotgun mobj
@@ -1051,6 +1093,8 @@ rawset(_G, "TakisInitTable", function(p)
 		inBattle = false,
 		in2D = false,
 		inSaxaMM = false,
+		--if true, use standard "fall-up-down" death anim
+		noFancyDeaths = false,
 		
 		--fake powers
 		fakeflashing = 0,
@@ -1175,6 +1219,7 @@ rawset(_G, "TakisInitTable", function(p)
 				spintics = 0,
 				oldhp = 0,
 				hpdiff = 0,
+				removespin = false,
 			},
 			rings = {
 				FIXED = {19*FU, 56*FU},
@@ -1231,7 +1276,9 @@ rawset(_G, "TakisInitTable", function(p)
 				tics = 0,
 			},
 			ptsr = {
-				xoffset = 30,
+				--since this is only editted in hud, its been
+				--moved there
+				--xoffset = 30,
 				yoffset = 100,
 			},
 			happyhour = {
@@ -1246,6 +1293,11 @@ rawset(_G, "TakisInitTable", function(p)
 					frame = 0,
 					momx = 0,
 					momy = 0,
+					
+					start = {
+						scale = 1,
+						yadd = -200*FU
+					}
 				},
 				happy = {
 					scale = FU/20,
@@ -1256,6 +1308,11 @@ rawset(_G, "TakisInitTable", function(p)
 					frame = 0,
 					momx = 0,
 					momy = 0,
+					
+					start = {
+						scale = 1,
+						yadd = -200*FU
+					}
 				},
 				hour = {
 					scale = FU/20,
@@ -1266,6 +1323,11 @@ rawset(_G, "TakisInitTable", function(p)
 					frame = 0,
 					momx = 0,
 					momy = 0,
+					
+					start = {
+						scale = 1,
+						yadd = -200*FU
+					}
 				},
 				face = {
 					x = 155*FU,
@@ -1274,7 +1336,11 @@ rawset(_G, "TakisInitTable", function(p)
 					frame = 0,
 					momx = 0,
 					momy = 0,
+					roll = 0,
 					
+					start = {
+						yadd = -200*FU
+					}
 				}
 			},
 			rank = {
@@ -1291,9 +1357,11 @@ rawset(_G, "TakisInitTable", function(p)
 				name = '',
 				timealive = 0,
 				statusface = {
+					/*
 					priority = 0,
 					state = "IDLE",
 					frame = 0,
+					*/
 				},
 			},
 			bosstitle = {
@@ -1341,13 +1409,23 @@ rawset(_G, "TakisInitTable", function(p)
 				*/
 			},
 			viewmodel = {
+				drawit = false,
+				
 				bob = 0,
 				bobx = 0,
 				boby = 0,
+				
+				offsetx = 0,
+				offsety = 0,
+				
 				frameinc = 0,
+				swipe = 0,
+				style = VIEWSTYLE_SLINGER,
+				weaponname = "MISSING"
 			},
+			cracked = 0,
 			
-				/*
+			/*
 			scoretext = {
 				cmap = V_GREENMAP,
 				trans = V_HUDTRANSHALF,
@@ -1355,7 +1433,7 @@ rawset(_G, "TakisInitTable", function(p)
 				ymin = -FU,
 				tics = TR,
 			}
-				*/
+			*/
 			
 		},
 		
@@ -1376,15 +1454,24 @@ rawset(_G, "TakisInitTable", function(p)
 	return true
 end)
 
+--sfx_ freeslot
+/*
 SafeFreeslot("sfx_clutch")
 sfxinfo[sfx_clutch].caption = "Clutch Boost"
+*/
+local cbcap = "Clutch Boost"
+
 SafeFreeslot("sfx_cltch2")
-sfxinfo[sfx_cltch2].caption = sfxinfo[sfx_clutch].caption
+sfxinfo[sfx_cltch2].caption = cbcap
 SafeFreeslot("sfx_cltch3")
-sfxinfo[sfx_cltch3].caption = sfxinfo[sfx_clutch].caption
-sfxinfo[sfx_cltch3].flags = SF_X2AWAYSOUND
+sfxinfo[sfx_cltch3].caption = cbcap
+sfxinfo[sfx_cltch3].flags = SF_X2AWAYSOUND|SF_TOTALLYSINGLE
 SafeFreeslot("sfx_cltch4")
-sfxinfo[sfx_cltch4].caption = sfxinfo[sfx_clutch].caption
+sfxinfo[sfx_cltch4].caption = cbcap
+SafeFreeslot("sfx_cltch5")
+sfxinfo[sfx_cltch5].caption = "Clutch Spin"
+SafeFreeslot("sfx_cltchm")
+sfxinfo[sfx_cltchm].caption = "Misfire"
 
 SafeFreeslot("sfx_taksld")
 sfxinfo[sfx_taksld].caption = "Slide"
@@ -1470,8 +1557,6 @@ sfxinfo[sfx_tacrit] = {
 	flags = SF_X2AWAYSOUND,
 	caption = "\x82".."Crit!".."\x80"
 }
-SafeFreeslot("sfx_slam")
-sfxinfo[sfx_slam].caption = "\x8DSlam!!\x80"
 SafeFreeslot("sfx_jumpsc")
 sfxinfo[sfx_jumpsc].caption = "\x85".."AAAAAHHHHH!!!!\x80"
 SafeFreeslot("sfx_wega")
@@ -1519,6 +1604,8 @@ SafeFreeslot("sfx_shgnk")
 sfxinfo[sfx_shgnk].caption = "Detransfo"
 SafeFreeslot("sfx_tsplat")
 sfxinfo[sfx_tsplat].caption = "\x82Splat!\x80"
+SafeFreeslot("sfx_tsplt2")
+sfxinfo[sfx_tsplt2].caption = "\x85SSSSPLAT!!\x80"
 SafeFreeslot("sfx_achern")
 sfxinfo[sfx_achern] = {
 	singular = true,
@@ -1570,7 +1657,7 @@ sfxinfo[sfx_takceh].caption = "/"
 SafeFreeslot("sfx_takcat")
 sfxinfo[sfx_takcat] = {
 	caption = "Flying off",
-	flags = SF_X2AWAYSOUND,
+	flags = SF_X2AWAYSOUND|SF_NOMULTIPLESOUND,
 }
 
 --tb = textbox
@@ -1603,6 +1690,8 @@ SafeFreeslot("sfx_takhmb")
 sfxinfo[sfx_takhmb].caption = "/"
 SafeFreeslot("sfx_sptclt")
 sfxinfo[sfx_sptclt].caption = "Got it!"
+SafeFreeslot("sfx_sprclt")
+sfxinfo[sfx_sprclt].caption = "Got it!"
 SafeFreeslot("sfx_sdmkil")
 sfxinfo[sfx_sdmkil].caption = "/"
 SafeFreeslot("sfx_summit")
@@ -1648,9 +1737,14 @@ for i = 1,3
 	sfxinfo[sfx_takbn1+(i-1)].caption = "Bounce"
 end
 SafeFreeslot("sfx_takcbk")
-sfxinfo[sfx_takcbk].caption = "Break"
+sfxinfo[sfx_takcbk] = {
+	flags = SF_NOMULTIPLESOUND,
+	caption = "Breaking"
+}
 SafeFreeslot("sfx_takpop")
 sfxinfo[sfx_takpop].caption = "Balloon pop"
+SafeFreeslot("sfx_takbfo")
+sfxinfo[sfx_takbfo].caption = "Flying off"
 SafeFreeslot("sfx_s268")
 SafeFreeslot("sfx_takmtd")
 sfxinfo[sfx_takmtd].caption = "Metallic tink"
@@ -1666,22 +1760,23 @@ sfxinfo[sfx_nunna].caption = "this is fucking nunna"
 SafeFreeslot("sfx_wtsig2")
 sfxinfo[sfx_wtsig2].caption = "Umm,, what the sigma?"
 sfxinfo[sfx_kc57].flags = SF_X4AWAYSOUND|SF_X8AWAYSOUND|SF_X2AWAYSOUND
+SafeFreeslot("sfx_takcrk")
+sfxinfo[sfx_takcrk].caption = "/" --"\x85".."CRACKED!\x80"
+SafeFreeslot("sfx_takwin")
+sfxinfo[sfx_takwin].caption = "/"
 
 --spr_ freeslot
-
 SafeFreeslot("SPR_TMIS")	--misc. takis sprites
 SafeFreeslot("SPR_SWET")
 SafeFreeslot("SPR_STB1")
+/*
 SafeFreeslot("SPR_STB2")
 SafeFreeslot("SPR_STB3")
 SafeFreeslot("SPR_STB4")
 SafeFreeslot("SPR_STB5")
+*/
 SafeFreeslot("SPR_TPTN")
---these are my own sprites so i am allowed to use them
-SafeFreeslot("SPR_SHGN")
 SafeFreeslot("SPR_CDST")
---i guess i can use this for the  hud now
-SafeFreeslot("SPR_HTCD")
 SafeFreeslot("SPR_CMBB")
 SafeFreeslot("SPR_TNDE")
 SafeFreeslot("SPR_RGDA") --ragdoll A
@@ -1697,6 +1792,12 @@ SafeFreeslot("SPR_TKRT")
 SafeFreeslot("SPR_TKEX")
 SafeFreeslot("SPR_TKIM") --impact
 SafeFreeslot("SPR_TDRI") --driftsparks
+--still need this for checkpoints
+SafeFreeslot("SPR_HTCD")
+
+--LongSprites
+SafeFreeslot("SPR_TAKIS_NWF_WIND_SLIDE")
+SafeFreeslot("SPR_TAKIS_NWF_WIND")
 
 --
 
@@ -1710,10 +1811,12 @@ spr2defaults[SPR2_THUP] = SPR2_STND
 SafeFreeslot("SPR2_TDD2")
 spr2defaults[SPR2_TDD2] = SPR2_TDED
 SafeFreeslot("SPR2_SLID")
+spr2defaults[SPR2_SLID] = SPR2_ROLL
+SafeFreeslot("SPR2_RIPT")
+spr2defaults[SPR2_RIPT] = SPR2_SPIN
 --happy hour face
 SafeFreeslot("SPR2_HHF_")
 SafeFreeslot("SPR2_SGBS")
-SafeFreeslot("SPR2_SGST")
 SafeFreeslot("SPR2_CLKB")
 --PLACEHOLH
 SafeFreeslot("SPR2_PLHD")
@@ -1766,28 +1869,6 @@ states[S_PLAY_TAKIS_RESETSTATE] = {
     tics = 0,
 }
 
-SafeFreeslot("S_PLAY_TAKIS_SHOULDERBASH")
-states[S_PLAY_TAKIS_SHOULDERBASH] = {
-    sprite = SPR_PLAY,
-    frame = SPR2_PLHD, --SPR2_SGBS,
-    tics = TR,
-    nextstate = S_PLAY_TAKIS_RESETSTATE
-}
-SafeFreeslot("S_PLAY_TAKIS_SHOULDERBASH_JUMP")
-states[S_PLAY_TAKIS_SHOULDERBASH_JUMP] = {
-    sprite = SPR_PLAY,
-    frame = SPR2_PLHD, --SPR2_SGBS,
-    tics = 4,
-    nextstate = S_PLAY_TAKIS_SHOULDERBASH
-}
-
-SafeFreeslot("S_PLAY_TAKIS_SHOTGUNSTOMP")
-states[S_PLAY_TAKIS_SHOTGUNSTOMP] = {
-    sprite = SPR_PLAY,
-    frame = A|FF_ANIMATE|SPR2_SGST,
-    tics = -1,
-    nextstate = S_PLAY_STND
-}
 SafeFreeslot("S_PLAY_TAKIS_KILLBASH")
 states[S_PLAY_TAKIS_KILLBASH] = {
     sprite = SPR_PLAY,
@@ -1805,15 +1886,9 @@ states[S_PLAY_TAKIS_SMUGASSGRIN] = {
     nextstate = S_PLAY_TAKIS_RESETSTATE
 }
 
---TODO: use mobj.mirrored to cut down on freeslots
 SafeFreeslot("S_TAKIS_SWEAT1")
 SafeFreeslot("S_TAKIS_SWEAT2")
-/*
-SafeFreeslot("S_TAKIS_SWEAT3")
-SafeFreeslot("S_TAKIS_SWEAT4")
-*/
 states[S_TAKIS_SWEAT1] = {
-    --sprite = SPR_RING,
 	sprite = SPR_SWET,
     frame = A|FF_ANIMATE,
 	action = function(mo)
@@ -1832,24 +1907,6 @@ states[S_TAKIS_SWEAT2] = {
 	tics = 2*2,
     nextstate = S_TAKIS_SWEAT1
 }
-/*
-states[S_TAKIS_SWEAT3] = {
-	sprite = SPR_SWET,
-    frame = I|FF_ANIMATE,
-	var1 = 6,
- 	var2 = 2,
-	tics = 6*2,
-    nextstate = S_TAKIS_SWEAT4
-}
-states[S_TAKIS_SWEAT4] = {
-	sprite = SPR_SWET,
-    frame = O|FF_ANIMATE,
-	var1 = 2,
-	var2 = 2,
-	tics = 2*2,
-    nextstate = S_TAKIS_SWEAT1
-}
-*/
 
 --jeez
 SafeFreeslot("S_SOAP_SUPERTAUNT_FLYINGBOLT1")
@@ -1857,38 +1914,39 @@ SafeFreeslot("S_SOAP_SUPERTAUNT_FLYINGBOLT2")
 SafeFreeslot("S_SOAP_SUPERTAUNT_FLYINGBOLT3")
 SafeFreeslot("S_SOAP_SUPERTAUNT_FLYINGBOLT4")
 SafeFreeslot("S_SOAP_SUPERTAUNT_FLYINGBOLT5")
+local stb_flags = FF_PAPERSPRITE|FF_ANIMATE|FF_FULLBRIGHT
 
 states[S_SOAP_SUPERTAUNT_FLYINGBOLT1] = {
 	sprite = SPR_STB1,
-	frame = FF_PAPERSPRITE|FF_ANIMATE,
+	frame = stb_flags,
 	var1 = 4,
 	var2 = 2,
 	tics = 4*2
 }
 states[S_SOAP_SUPERTAUNT_FLYINGBOLT2] = {
-	sprite = SPR_STB2,
-	frame = FF_PAPERSPRITE|FF_ANIMATE,
+	sprite = SPR_STB1,
+	frame = E|stb_flags,
 	tics = 4*2,
 	var1 = 4,
 	var2 = 2
 }
 states[S_SOAP_SUPERTAUNT_FLYINGBOLT3] = {
-	sprite = SPR_STB3,
-	frame = FF_PAPERSPRITE|FF_ANIMATE,
+	sprite = SPR_STB1,
+	frame = (E + D)|stb_flags,
 	var1 = 4,
 	var2 = 2,
 	tics = 4*2
 }
 states[S_SOAP_SUPERTAUNT_FLYINGBOLT4] = {
-	sprite = SPR_STB4,
-	frame = FF_PAPERSPRITE|FF_ANIMATE,
+	sprite = SPR_STB1,
+	frame = (E + D*2)|stb_flags,
 	tics = 4*2,
 	var1 = 4,
 	var2 = 2
 }
 states[S_SOAP_SUPERTAUNT_FLYINGBOLT5] = {
-	sprite = SPR_STB5,
-	frame = FF_PAPERSPRITE|FF_ANIMATE,
+	sprite = SPR_STB1,
+	frame = (E + D*3)|FF_PAPERSPRITE|FF_ANIMATE|FF_FULLBRIGHT,
 	tics = 4*2,
 	var1 = 4,
 	var2 = 2
@@ -1902,6 +1960,19 @@ states[S_PLAY_TAKIS_SLIDE] = {
 	--var2 = 2,
 	tics = -1,
     nextstate = S_PLAY_STND
+}
+
+SafeFreeslot("S_PLAY_TAKIS_RIPTIRE")
+states[S_PLAY_TAKIS_RIPTIRE] = {
+    sprite = SPR_PLAY,
+    frame = SPR2_RIPT,
+	tics = 1,
+	action = function(me)
+		local p = me.player
+		if not (p and p.valid) then return end
+		p.panim = PA_ROLL
+	end,
+    nextstate = S_PLAY_TAKIS_RIPTIRE
 }
 
 SafeFreeslot("S_TAKIS_TAUNT_JOIN")
@@ -1984,11 +2055,14 @@ states[S_PLAY_TAKIS_BIRD] = {
     nextstate = S_PLAY_TAKIS_BIRD
 }
 
-SafeFreeslot("S_TAKIS_SHOTGUN")
-states[S_TAKIS_SHOTGUN] = {
-	sprite = SPR_SHGN,
-	frame = A,
-	tics = -1,
+SafeFreeslot("S_PLAY_TAKIS_VICTORY")
+states[S_PLAY_TAKIS_VICTORY] = {
+    sprite = SPR_PLAY,
+    frame = SPR2_MLEL|A,
+	var1 = D,
+	var2 = 2,
+	tics = (D*2),
+    nextstate = S_PLAY_TAKIS_VICTORY
 }
 
 /*
@@ -2004,6 +2078,16 @@ SafeFreeslot("S_TAKIS_CLUTCHDUST")
 states[S_TAKIS_CLUTCHDUST] = {
 	sprite = SPR_CDST,
 	frame = A|FF_PAPERSPRITE|FF_ANIMATE,
+	var1 = 6,
+	var2 = 2,
+	tics = 6*2,
+}
+
+--sigga
+SafeFreeslot("S_TAKIS_CLUTCHDUST2")
+states[S_TAKIS_CLUTCHDUST2] = {
+	sprite = SPR_CDST,
+	frame = G|FF_PAPERSPRITE|FF_ANIMATE|FF_FULLBRIGHT,
 	var1 = 6,
 	var2 = 2,
 	tics = 6*2,
@@ -2035,8 +2119,8 @@ states[S_TAKIS_DRILLEFFECT] = {
 			mo.destscale = me.scale
 			
 			P_MoveOrigin(mo,
-				me.x + P_ReturnThrustX(nil,p.drawangle,17*me.scale),
-				me.y + P_ReturnThrustY(nil,p.drawangle,17*me.scale),
+				me.x, --+ P_ReturnThrustX(nil,me.realnightsangledontuse,17*me.scale),
+				me.y, --+ P_ReturnThrustY(nil,me.realnightsangledontuse17*me.scale),
 				me.z
 			)
 			
@@ -2072,179 +2156,26 @@ states[S_TAKIS_BADNIK_RAGDOLL_A] = {
 }
 */
 
-SafeFreeslot("S_TAKIS_HEARTCARD_SPIN")
-states[S_TAKIS_HEARTCARD_SPIN] = {
-    sprite = SPR_HTCD,
-    frame = A|FF_PAPERSPRITE,
-	tics = TAKIS_MAX_HEARTCARD_FUSE,
+SafeFreeslot("S_TAKIS_NWF_WIND")
+states[S_TAKIS_NWF_WIND] = {
+    sprite = SPR_TAKIS_NWF_WIND_SLIDE,
+    frame = A|FF_ANIMATE|FF_SEMIBRIGHT,
+	var1 = E,
+	var2 = 2,
+	tics = E*2,
+	action = function(mo)
+		if mo.bigwind
+			mo.sprite = SPR_TAKIS_NWF_WIND
+		end
+		
+		if not (mo.tracer and mo.tracer.valid and mo.tracer.health)
+			P_RemoveMobj(mo)
+		end
+	end,
+	nextstate = S_TAKIS_NWF_WIND
 }
 
 --
-
---mobj freeslot
-
---i would like to make these last forever like banjo, but
---server sustainability comes first!
-SafeFreeslot("MT_TAKIS_HEARTCARD")
-mobjinfo[MT_TAKIS_HEARTCARD] = {
-	doomednum = -1,
-	spawnstate = S_TAKIS_HEARTCARD_SPIN,
-	spawnhealth = 1000,
-	height = 50*FRACUNIT,
-	radius = 25*FRACUNIT,
-	flags = MF_SLIDEME|MF_SPECIAL
-}
-
-SafeFreeslot("S_TAKIS_HEARTCRATE")
-states[S_TAKIS_HEARTCRATE] = {
-    sprite = SPR_HTCD,
-	action = function(crate)
-		crate.spawnpos = {crate.x,crate.y,crate.z}
-	end,
-    frame = C,
-	tics = -1,
-}
-SafeFreeslot("S_TAKIS_HEARTCRATE_BREAK")
-states[S_TAKIS_HEARTCRATE_BREAK] = {
-    sprite = SPR_HTCD,
-    frame = C,
-	action = function(mo)
-		mo.flags2 = $|MF2_DONTDRAW
-		SpawnEnemyGibs(mo,mo,nil,true)
-		SpawnEnemyGibs(mo,mo,nil,true)
-		--SpawnBam(mo,true)
-		
-		local sfx = P_SpawnGhostMobj(mo)
-		sfx.flags2 = $|MF2_DONTDRAW
-		sfx.fuse = TR
-		S_StartSound(sfx,mo.info.deathsound)
-		
-		if (CV_FindVar("respawnitem").value
-		and (splitscreen or multiplayer))
-			local new = P_SpawnMobjFromMobj(mo,0,0,0,MT_THOK)
-			new.camefromcrate = true
-			new.respawntime = CV_FindVar("respawnitemtime").value * TICRATE
-			new.angle = mo.angle
-			new.spawnpos = mo.spawnpos
-			P_SetOrigin(new,mo.spawnpos[1],mo.spawnpos[2],mo.spawnpos[3])
-		end
-	end,
-	tics = 0,
-}
-SafeFreeslot("MT_TAKIS_HEARTCRATE")
-mobjinfo[MT_TAKIS_HEARTCRATE] = {
-	--$Name Heart Crate
-	--$Sprite HTCDCRCL
-	--$Category Takis Stuff
-	doomednum = 7003,
-	spawnstate = S_TAKIS_HEARTCRATE,
-	deathstate = S_TAKIS_HEARTCRATE_BREAK,
-	deathsound = sfx_takcbk,
-	spawnhealth = 1,
-	height = 64*FRACUNIT,
-	radius = 32*FRACUNIT,
-	flags = MF_SOLID|MF_SHOOTABLE|MF_RUNSPAWNFUNC
-}
-
-SafeFreeslot("S_TAKIS_CRATE")
-states[S_TAKIS_CRATE] = {
-    sprite = SPR_HTCD,
-    frame = I,
-	tics = -1,
-}
-SafeFreeslot("S_TAKIS_CRATE_BREAK")
-states[S_TAKIS_CRATE_BREAK] = {
-    sprite = SPR_HTCD,
-    frame = C,
-	action = function(mo)
-		mo.flags2 = $|MF2_DONTDRAW
-		SpawnEnemyGibs(mo,mo,nil,true)
-		if mo.type ~= MT_TAKIS_CRATE
-			SpawnEnemyGibs(mo,mo,nil,true)
-		end
-		/*
-		local bam1,bam2,bam3,bam4 = SpawnBam(mo,true)
-		if mo.type == MT_TAKIS_CRATE
-			local bams = {bam1,bam2,bam3,bam4}
-			for k,bam in ipairs(bams)
-				if not (bam and bam.valid) then continue end
-				bam.scale = $/2
-				bam.destscale = bam.scale*6/5
-			end
-		end
-		*/
-		local sfx = P_SpawnGhostMobj(mo)
-		sfx.flags2 = $|MF2_DONTDRAW
-		sfx.fuse = TR
-		S_StartSound(sfx,mo.info.deathsound)
-		
-	end,
-	tics = 0,
-}
-SafeFreeslot("MT_TAKIS_CRATE")
-mobjinfo[MT_TAKIS_CRATE] = {
-	--$Name Crate
-	--$Sprite HTCDIRIL
-	--$Category Takis Stuff
-	doomednum = 7005,
-	spawnstate = S_TAKIS_CRATE,
-	deathstate = S_TAKIS_CRATE_BREAK,
-	deathsound = sfx_takcbk,
-	spawnhealth = 1,
-	height = 32*FRACUNIT,
-	radius = 16*FRACUNIT,
-	flags = MF_MONITOR|MF_SOLID|MF_SHOOTABLE|MF_NOGRAVITY
-}
-
-SafeFreeslot("S_TAKIS_BIGCRATE")
-states[S_TAKIS_BIGCRATE] = {
-    sprite = SPR_HTCD,
-    frame = F,
-	tics = -1,
-}
-SafeFreeslot("MT_TAKIS_BIGCRATE")
-mobjinfo[MT_TAKIS_BIGCRATE] = {
-	--$Name Big Crate
-	--$Sprite HTCDFRFL
-	--$Category Takis Stuff
-	doomednum = 7006,
-	spawnstate = S_TAKIS_BIGCRATE,
-	deathstate = S_TAKIS_CRATE_BREAK,
-	deathsound = sfx_takcbk,
-	spawnhealth = 1,
-	height = 64*FRACUNIT,
-	radius = 32*FRACUNIT,
-	flags = MF_SOLID|MF_SHOOTABLE|MF_NOGRAVITY
-}
-
-SafeFreeslot("S_TAKIS_DUMMY")
-states[S_TAKIS_DUMMY] = {
-    sprite = SPR_TMIS,
-	action = function(mo)
-		mo.health = 0 --mo.info.spawnhealth
-		mo.flags = mo.info.flags &~(MF_SHOOTABLE)
-		mo.flashingtics = flashingtics/4
-	end,
-    frame = T,
-	tics = -1,
-}
-SafeFreeslot("MT_TAKIS_DUMMY")
-mobjinfo[MT_TAKIS_DUMMY] = {
-	--$Name Punching Dummy
-	--$Sprite TMIST1
-	--$Category Takis Stuff
-	
-	--$Arg0 Damage trigger tag
-	--$Arg0Default 0
-	--$Arg0Type 0
-	doomednum = 7007,
-	spawnstate = S_TAKIS_DUMMY,
-	deathstate = S_TAKIS_DUMMY,
-	spawnhealth = 1,
-	height = 48*FRACUNIT,
-	radius = 16*FRACUNIT,
-	flags = MF_SHOOTABLE|MF_NOGRAVITY
-}
 
 /*
 SafeFreeslot("MT_TAKIS_DRILLEFFECT")
@@ -2314,7 +2245,7 @@ states[S_SOAPYWINDRINGLOL] = {
 SafeFreeslot("MT_TAKIS_BADNIK_RAGDOLL")
 mobjinfo[MT_TAKIS_BADNIK_RAGDOLL] = {
 	doomednum = -1,
-	spawnstate = S_PLAY_WAIT,
+	spawnstate = S_UNKNOWN,
 	deathstate = S_XPLD1,
 	height = 25*FRACUNIT,
 	radius = 25*FRACUNIT,
@@ -2371,16 +2302,6 @@ mobjinfo[MT_TAKIS_DEADBODY] = {
 	radius = 16*FRACUNIT,
 }
 
-SafeFreeslot("MT_TAKIS_SHOTGUN")
-mobjinfo[MT_TAKIS_SHOTGUN] = {
-	doomednum = -1,
-	spawnstate = S_TAKIS_SHOTGUN,
-	--mt_playuer
-	flags = MF_NOCLIP|MF_NOCLIPHEIGHT|MF_NOCLIPTHING|MF_NOGRAVITY,
-	height = 5*FRACUNIT,
-	radius = 5*FRACUNIT,
-}
-
 SafeFreeslot("MT_TAKIS_CLUTCHDUST")
 mobjinfo[MT_TAKIS_CLUTCHDUST] = {
 	doomednum = -1,
@@ -2427,196 +2348,6 @@ mobjinfo[MT_TAKIS_BADNIK_RAGDOLL_A] = {
 }
 */
 
-function A_ShotgunBox(mo)
-	local gun = P_SpawnMobjFromMobj(mo,0,0,0,MT_TAKIS_SHOTGUN)
-	gun.dropped = true
-	local oldscale = gun.scale
-	gun.scale = $/20
-	L_ZLaunch(gun,4*FU)
-	gun.destscale = oldscale
-	if mo.forcebox
-		gun.forceon = true
-	end
-	
-	if mo.info.seesound
-		local g = P_SpawnGhostMobj(mo)
-		g.tics = -1
-		g.flags2 = $|MF2_DONTDRAW
-		g.fuse = TR
-		S_StartSound(g,mo.info.seesound)
-	end
-	
-end
-
-SafeFreeslot("S_SHOTGUN_BOX")
-states[S_SHOTGUN_BOX] = {
-	sprite = SPR_TVSG,
-	frame = A,
-	tics = 2,
-	nextstate = S_BOX_FLICKER
-}
-SafeFreeslot("S_SHOTGUN_ICON1")
-SafeFreeslot("S_SHOTGUN_ICON2")
-states[S_SHOTGUN_ICON1] = {
-	sprite = SPR_TVSG,
-	frame = FF_ANIMATE|C,
-	tics = 18,
-	var1 = 3,
-	var2 = 4,
-	nextstate = S_SHOTGUN_ICON2
-}
-states[S_SHOTGUN_ICON2] = {
-	sprite = SPR_TVSG,
-	frame = C,
-	tics = 18,
-	action = A_ShotgunBox,
-	nextstate = S_NULL
-}
-
-SafeFreeslot("MT_SHOTGUN_BOX")
-SafeFreeslot("MT_SHOTGUN_ICON")
-SafeFreeslot("MT_SHOTGUN_GOLDBOX")
-
-function A_GoldMonitorPop(mo)
-	--override shotgun boxesx
-	--these guys use a different action
-	if mo.type == MT_SHOTGUN_GOLDBOX
-		
-		local item = 0
-		if mo.info.damage == MT_UNKNOWN
-			super(mo)
-			return
-		else
-			item = mo.info.damage
-		end
-		
-		if item == 0
-			super(mo)
-			return
-		end
-		
-		if (mo.target and mo.target.player)
-			mo.target.player.numboxes = $-1
-		end
-		mo.fuse = 0
-		
-		local itemmo = P_SpawnMobjFromMobj(mo,0,0,13*FU,item)
-		itemmo.target = mo.target
-		itemmo.forcebox = mo.forcebox
-		
-		S_StartSound(mo,mo.info.deathsound)
-		
-		mo.flags = $ &~(MF_MONITOR|MF_SHOOTABLE)
-		
-		return
-	else
-		super(mo)
-	end
-	
-end
-
-function A_MonitorPop(mo)
-	--override shotgun boxesx
-	if mo.type == MT_SHOTGUN_BOX
-	--or mo.type == MT_SHOTGUN_GOLDBOX
-	--these guys use a different action
-		
-		local item = 0
-		if mo.info.damage == MT_UNKNOWN
-			super(mo)
-			return
-		else
-			item = mo.info.damage
-		end
-		
-		if item == 0
-			super(mo)
-			return
-		end
-		
-		local itemmo = P_SpawnMobjFromMobj(mo,0,0,13*FU,item)
-		itemmo.target = mo.target
-		itemmo.forcebox = mo.forcebox
-		
-		S_StartSound(mo,mo.info.deathsound)
-		P_SpawnMobjFromMobj(mo,0,0,mo.height/4,MT_EXPLODE)
-		
-		mo.health = 0
-		mo.flags = $|MF_NOCLIP &~MF_SOLID
-		
-		return
-	else
-		super(mo)
-	end
-	
-end
-
-mobjinfo[MT_SHOTGUN_BOX] = {
-	--$Name Shotgun Box
-	--$Sprite TVSGA0
-	--$Category Takis Stuff
-	
-	--DEPRECATED
-	--$Flags4Text Force On
-	--$Flags8Text Golden
-	
-	--$Arg0 Parameters
-	--$Arg0Type 12
-	--$Arg0Enum {1="Golden"; 2="Force On";}
-	--$Arg0Flags {1="Golden"; 2="Force On";}
-	
-	--$NotAngled
-	
-	doomednum = 7002,
-	spawnstate = S_SHOTGUN_BOX,
-	painstate = S_SHOTGUN_BOX,
-	deathstate = S_BOX_POP1,
-	deathsound = sfx_pop,
-	reactiontime = 8,
-	speed = 1,
-	damage = MT_SHOTGUN_ICON,
-	mass = 100,
-	flags = MF_SOLID|MF_SHOOTABLE|MF_MONITOR,
-	height = 40*FRACUNIT,
-	radius = 18*FRACUNIT,
-}
-mobjinfo[MT_SHOTGUN_ICON] = {
-	doomednum = -1,
-	spawnstate = S_SHOTGUN_ICON1,
-	seesound = sfx_ncitem,
-	reactiontime = 10,
-	speed = 2*FRACUNIT,
-	damage = 62*FRACUNIT,
-	mass = 100,
-	flags = MF_NOBLOCKMAP|MF_NOCLIP|MF_SCENERY|MF_NOGRAVITY|MF_BOXICON,
-	height = 14*FRACUNIT,
-	radius = 8*FRACUNIT,
-}
-
-SafeFreeslot("S_SHOTGUN_GOLDBOX")
-states[S_SHOTGUN_GOLDBOX] = {
-	sprite = SPR_TVSG,
-	frame = B,
-	tics = 2,
-	nextstate = S_GOLDBOX_FLICKER,
-	action = A_GoldMonitorSparkle,
-}
-mobjinfo[MT_SHOTGUN_GOLDBOX] = {
-	doomednum = -1,
-	spawnstate = S_SHOTGUN_GOLDBOX,
-	painstate = S_SHOTGUN_GOLDBOX,
-	deathstate = S_GOLDBOX_OFF1,
-	attacksound = sfx_monton,
-	deathsound = sfx_pop,
-	reactiontime = 8,
-	speed = 1,
-	damage = MT_SHOTGUN_ICON,
-	mass = 100,
-	flags = MF_SOLID|MF_SHOOTABLE|MF_MONITOR|MF_GRENADEBOUNCE,
-	height = 44*FRACUNIT,
-	radius = 20*FRACUNIT,
-}
-
 /*
 freeslot("MT_TAKIS_SHOTGUN_HITBOX")
 mobjinfo[MT_TAKIS_SHOTGUN_HITBOX] = {
@@ -2638,7 +2369,7 @@ states[S_TAKIS_FLINGSOLID] = {
 mobjinfo[MT_TAKIS_FLINGSOLID] = {
 	doomednum = -1,
 	spawnstate = S_TAKIS_FLINGSOLID,
-	flags = MF_NOCLIP|MF_NOCLIPHEIGHT|MF_NOCLIPTHING,
+	flags = MF_NOCLIPTHING,
 	height = 14*FRACUNIT,
 	radius = 8*FRACUNIT,
 }
@@ -2689,29 +2420,6 @@ mobjinfo[MT_TAKIS_SPIRIT] = {
 	radius = 4*FRACUNIT,
 }
 
-SafeFreeslot("MT_TAKIS_METALDETECTOR")
-SafeFreeslot("S_TAKIS_METALDETECTOR")
-states[S_TAKIS_METALDETECTOR] = {
-	sprite = SPR_SHGN,
-	frame = C,
-	tics = -1,
-	nextstate = S_TAKIS_METALDETECTOR,
-}
-
-mobjinfo[MT_TAKIS_METALDETECTOR] = {
-	--$Name Metal Detector
-	--$Sprite SHGNC0
-	--$Category Takis Stuff
-	doomednum = 7004,
-	spawnstate = S_TAKIS_METALDETECTOR,
-	deathstate = S_TAKIS_METALDETECTOR,
-	spawnhealth = 1000,
-	activesound = sfx_gbeep,
-	height = 140*FRACUNIT,
-	radius = 32*FRACUNIT,
-	flags = MF_SLIDEME|MF_SPECIAL|MF_NOGRAVITY
-}
-
 SafeFreeslot("MT_TAKIS_STEAM")
 SafeFreeslot("S_TAKIS_STEAM")
 SafeFreeslot("S_TAKIS_STEAM2")
@@ -2756,34 +2464,6 @@ mobjinfo[MT_TAKIS_PONGLER] = {
 	height = 6*FRACUNIT,
 	radius = 6*FRACUNIT,
 	flags = MF_NOCLIP|MF_NOGRAVITY|MF_NOCLIPHEIGHT
-}
-
-local colorlist = {
-	SKINCOLOR_FLAME,
-	SKINCOLOR_GARNET,
-	SKINCOLOR_KETCHUP
-}
-SafeFreeslot("MT_TAKIS_GUNSHOT")
-SafeFreeslot("S_TAKIS_GUNSHOT")
-states[S_TAKIS_GUNSHOT] = {
-	sprite = SPR_SHGN,
-	frame = D|FF_FULLBRIGHT,
-	action = function(mo)
-		A_ThrownRing(mo)
-		mo.color = colorlist[P_RandomRange(1,#colorlist)]
-		mo.flags2 = $|MF2_RAILRING
-	end,
-	tics = 1,
-	nextstate = S_TAKIS_GUNSHOT
-}
-mobjinfo[MT_TAKIS_GUNSHOT] = {
-	doomednum = -1,
-	spawnstate = S_TAKIS_GUNSHOT,
-	spawnhealth = 1,
-	height = 32*FRACUNIT,
-	radius = 16*FRACUNIT,
-	speed = 120*FRACUNIT,
-	flags = MF_NOBLOCKMAP|MF_MISSILE|MF_NOGRAVITY|MF_RUNSPAWNFUNC
 }
 
 --SafeFreeslot("MT_TAKIS_EXPLODE")
@@ -2940,6 +2620,7 @@ local function ImpactAction(mo)
 end
 
 --these are an incredible waste of freeslots
+--dont forget to update randomimpactframe in hud.lua too
 SafeFreeslot("S_TAKIS_IMPACT_1")
 states[S_TAKIS_IMPACT_1] = {
     sprite = SPR_TKIM,
@@ -3013,6 +2694,51 @@ mobjinfo[MT_TAKIS_DRIFTSPARK] = {
 	mass = 100,
 }
 
+SafeFreeslot("S_TAKIS_EBRAKE")
+states[S_TAKIS_EBRAKE] = {
+    sprite = SPR_TDRI,
+    frame = E|FF_ANIMATE|FF_FLOORSPRITE|FF_FULLBRIGHT,
+	action = function(mo)
+		if mo.loops == nil
+			mo.loops = 0
+		else
+			mo.loops = $+1
+		end
+		if not (mo.tracer and mo.tracer.valid)
+		and mo.loops
+			P_RemoveMobj(mo)
+		end
+	end,
+	var1 = 3,
+	var2 = 2,
+	tics = (4*2),
+	nextstate = S_TAKIS_EBRAKE
+}
+
+SafeFreeslot("S_TAKIS_STAIRJANK")
+states[S_TAKIS_STAIRJANK] = {
+    sprite = SPR_TDRI,
+    frame = I|FF_ANIMATE|FF_FULLBRIGHT,
+	action = function(mo)
+		if mo.loops == nil
+			mo.loops = 0
+		else
+			mo.loops = $+1
+		end
+		mo.mirrored = not $
+		
+		if not (mo.tracer and mo.tracer.valid)
+		and mo.loops
+			P_RemoveMobj(mo)
+		end
+	end,
+	var1 = 3,
+	var2 = 2,
+	tics = (4*2),
+	nextstate = S_TAKIS_STAIRJANK
+}
+
+/*
 SafeFreeslot("S_TAKIS_INSTASHEILD")
 states[S_TAKIS_INSTASHEILD] = {
     sprite = SPR_PITY,
@@ -3035,7 +2761,9 @@ states[S_TAKIS_INSTASHEILD] = {
 	tics = 1,
 	nextstate = S_TAKIS_INSTASHEILD
 }
+*/
 
+--xmomentum
 SafeFreeslot("S_TAKIS_WATERSPLASH")
 states[S_TAKIS_WATERSPLASH] = {
     sprite = SPR_TMIS,
@@ -3045,36 +2773,6 @@ states[S_TAKIS_WATERSPLASH] = {
 	tics = 5*2,
 	nextstate = S_TAKIS_WATERSPLASH
 }
-
-SafeFreeslot("MT_TAKIS_BROLYKI")
-SafeFreeslot("S_TAKIS_BROLYKI")
-states[S_TAKIS_BROLYKI] = {
-    sprite = SPR_TMIS,
-    frame = S|FF_FULLBRIGHT,
-	action = function(mo)
-		mo.dispoffset = -4
-		mo.blendmode = AST_SUBTRACT
-		if mo.target and mo.target.valid
-			mo.color = mo.target.color
-		end
-	end,
-	tics = TR,
-}
-mobjinfo[MT_TAKIS_BROLYKI] = {
-	doomednum = -1,
-	spawnstate = S_TAKIS_BROLYKI,
-	dispoffset = -5,
-	spawnhealth = 1000,
-	height = 80*FRACUNIT,
-	radius = 40*FRACUNIT,
-	flags = MF_NOBLOCKMAP|MF_NOCLIP|MF_NOCLIPTHING|MF_NOCLIPHEIGHT|MF_NOGRAVITY|MF_RUNSPAWNFUNC,
-	mass = 100,
-}
-
---this is cheating lololol
-SPIKE_LIST[MT_TAKIS_HEARTCRATE] = true
-SPIKE_LIST[MT_TAKIS_CRATE] = true
-SPIKE_LIST[MT_TAKIS_BIGCRATE] = true
 
 /*
 SafeFreeslot("MT_TAKIS_SPAWNER")
@@ -3136,6 +2834,7 @@ addHook("NetVars",function(n)
 		"numdestroyables",
 		"partdestroy",
 		"maxpostcount",
+		"lastpostcount",
 		"metalsonics",
 		"ideyadrones",
 		"dronepos",
@@ -3181,6 +2880,7 @@ addHook("NetVars",function(n)
 	
 	--you shouldnt be playing on a tut map in mp but still
 	TAKIS_TUTORIALSTAGE = n($)
+	TAKIS_BOSSCARDS = n($)
 end)
 
 addHook("ThinkFrame",do
@@ -3203,5 +2903,20 @@ addHook("ThinkFrame",do
 		end
 	end
 end)
+
+--prototype some funcs so stuff doenst break
+local liteBuild = dofile("liteBuild.lua")
+if liteBuild
+	rawset(_G,"TakisLoadAchievements",function() end)
+	rawset(_G,"TakisSaveAchievements",function() end)
+	rawset(_G,"TakisAwardAchievement",function() end)
+	
+	--rawset(_G,"HAPPY_HOUR",{})
+	--rawset(_G,"HH_CanDoHappyStuff",function() end)
+	
+	--we still need this tho
+	rawset(_G,"TAKIS_ACHIEVEMENTINFO",{})
+	TAKIS_ACHIEVEMENTINFO.luasig = "iamlua"..P_RandomFixed()
+end
 
 TAKIS_FILESLOADED = $+1

@@ -3,23 +3,43 @@
 	
 */
 
-local ORIG_FRICTION = (232 << (FRACBITS-8)) --this should really be exposed...
+SafeFreeslot("S_TAKIS_DUMMY")
+states[S_TAKIS_DUMMY] = {
+    sprite = SPR_TMIS,
+	action = function(mo)
+		mo.health = 0 --mo.info.spawnhealth
+		mo.flags = mo.info.flags &~(MF_SHOOTABLE)
+		mo.flashingtics = flashingtics/4
+	end,
+    frame = T,
+	tics = -1,
+}
+SafeFreeslot("MT_TAKIS_DUMMY")
+mobjinfo[MT_TAKIS_DUMMY] = {
+	--$Name Punching Dummy
+	--$Sprite TMIST1
+	--$Category Takis Stuff
+	
+	--$Arg0 Damage trigger tag
+	--$Arg0Default 0
+	--$Arg0Type 0
+	doomednum = 7007,
+	spawnstate = S_TAKIS_DUMMY,
+	deathstate = S_TAKIS_DUMMY,
+	painstate = S_TAKIS_DUMMY,
+	spawnhealth = 10000,
+	height = 48*FRACUNIT,
+	radius = 16*FRACUNIT,
+	flags = MF_SHOOTABLE|MF_NOGRAVITY
+}
 
 local colorlist = {}
 addHook("MapChange",do
 	colorlist = {}
 end)
 
-local function sign(val)
-	if val > 0
-		return 1
-	end
-	
-	if val < 0
-		return -1
-	end
-	
-	return 0
+local function sign(a)
+	return a > 1 and 1 or (a < 1 and -1 or 0)
 end
 
 addHook("MobjSpawn",function(dummy)
@@ -29,6 +49,8 @@ addHook("MobjSpawn",function(dummy)
 	
 	dummy.takis_metalgibs = false
 	dummy.spawnthok = thok
+	dummy.maxhealth = dummy.info.spawnhealth
+	dummy.alias = "Punching Dummy"
 	
 	--dummies must have unique colors for identification
 	dummy.color = P_RandomRange(SKINCOLOR_LAVENDER + P_RandomRange(0,50),#skincolors - SKINCOLOR_SUPERSILVER1)
@@ -48,14 +70,14 @@ end,MT_TAKIS_DUMMY)
 addHook("MobjThinker",function(dummy)
 	if dummy.flashingtics
 		dummy.flashingtics = $-1
-		dummy.flags2 = $^^MF2_DONTDRAW
-		dummy.flags = $ &~(MF_SHOOTABLE)
+		dummy.flags2 = ($^^MF2_DONTDRAW)|MF2_INVERTAIMABLE
 	else
 		dummy.health = dummy.info.spawnhealth
-		dummy.flags2 = $ &~MF2_DONTDRAW
-		dummy.flags = $|MF_SHOOTABLE
+		dummy.flags2 = $ &~(MF2_DONTDRAW|MF2_INVERTAIMABLE)
+		dummy.flags = $|MF_SHOOTABLE &~MF_ENEMY
 	end
 	dummy.friction = ORIG_FRICTION--*12/10
+	dummy.takis_flingme = true
 	
 	--ringracers ball switch
 	local spawn = dummy.spawnthok
@@ -112,7 +134,11 @@ addHook("MobjThinker",function(dummy)
 	
 end,MT_TAKIS_DUMMY)
 
-addHook("MobjDeath",function(dummy,inf,sor)
+addHook("ShouldDamage",function(tar)
+	tar.flags = $|MF_ENEMY
+end,MT_TAKIS_DUMMY)
+
+local function ondamage(dummy,inf,sor)
 	if not (inf and inf.valid) then return end
 	
 	P_Thrust(dummy,
@@ -124,8 +150,11 @@ addHook("MobjDeath",function(dummy,inf,sor)
 	if (dummy.spawnpoint and dummy.spawnpoint.args[0])
 		P_LinedefExecute(dummy.spawnpoint.args[0], dummy, nil)
 	end
-	
-end,MT_TAKIS_DUMMY)
+	dummy.alreadykilledthis = nil
+end
+
+addHook("MobjDamage",ondamage,MT_TAKIS_DUMMY)
+addHook("MobjDeath",ondamage,MT_TAKIS_DUMMY)
 
 addHook("TouchSpecial",function(dummy,toucher)
 	return true

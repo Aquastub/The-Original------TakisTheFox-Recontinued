@@ -22,7 +22,7 @@ local achs = {
 	"PANCAKE",
 	"METALSIGMA",
 	"SPIRIT",
-	"BRAKMAN",
+	"STRIKE",
 	
 	--pg 2
 	"OFFICER",
@@ -30,7 +30,6 @@ local achs = {
 	"PACIFIST",
 	"VERYLAME",
 	"SPECKI",
-	"STRIKE",
 	
 }
 for k,v in ipairs(achs)
@@ -62,10 +61,10 @@ rawset(_G,"ACHIEVEMENT_PATH","client/summa.dat")
 
 rawset(_G,"TAKIS_ACHIEVEMENTINFO",{
 	[ACHIEVEMENT_COMBO] = {
-		name = "Ultimate Combo",
+		name = "CRACKED!",
 		icon = "ACH_COMBO",
 		scale = FU/4,
-		text = "Get a high combo on a".."\n".."map without dropping it.",
+		text = "Finish a level with a high".."\n".."combo without dropping it.",
 		flags = 0,
 	},
 	[ACHIEVEMENT_BANANA] = {
@@ -123,7 +122,7 @@ rawset(_G,"TAKIS_ACHIEVEMENTINFO",{
 		name = "Amatuer Clutcher",
 		icon = "ACH_CLUTCHSPAM",
 		scale = FU/4,
-		text = "Never learn how to Clutch\nproperly.",
+		text = "You gotta time it bro",
 		flags = 0,
 	},
 	[ACHIEVEMENT_COMBOALMOST] = {
@@ -144,7 +143,7 @@ rawset(_G,"TAKIS_ACHIEVEMENTINFO",{
 		name = "Let's Go Bowling!",
 		icon = "ACH_BOWLING",
 		scale = FU/4,
-		text = "Turn into the Ball\nTransfomation.",
+		text = "Turn into the Riptire\nTransfomation.",
 		flags = 0,
 	},
 	/*
@@ -183,13 +182,12 @@ rawset(_G,"TAKIS_ACHIEVEMENTINFO",{
 		text = "Retrieve all the lost spirits!",
 		flags = 0,
 	},
-	--TODO: replace with something else
-	[ACHIEVEMENT_BRAKMAN] = {
-		name = "Tougher than the rest!",
-		icon = "ACH_BRAKMAN",
+	[ACHIEVEMENT_STRIKE] = {
+		name = "* Strike! *",
+		icon = "ACH_STRIKE",
 		scale = FU/4,
-		text = "Deal the finishing blow\nto Brak Eggman.",
-		flags = AF_SP,
+		text = "Nice throw! Destroy 10 things\nwhile in Riptire.",
+		flags = 0,
 	},
 	
 	--pg 2
@@ -234,12 +232,7 @@ TAKIS_ACHIEVEMENTINFO.luasig = "iamlua"..P_RandomFixed()
 
 COM_AddCommand("sonadow", function(p, check, num)
 	if check ~= TAKIS_ACHIEVEMENTINFO.luasig then
-		if p.realmo.health
-		and p.playerstate == PST_LIVE
-		and not p.spectator
-			P_KillMobj(p.realmo)
-			print(p.name.." couldn't stand the heat.")
-		end
+		CONS_Printf(p,"What the fuck are you doing????????????????? KILL YOURSELF!!!!!!!!!!!!!!1")
 		return
 	end
 	

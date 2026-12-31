@@ -1,6 +1,8 @@
 /*	HEADER
-	Handles Textbox logic
+	Version of CloneFigher's Textbox Library modified
+	for Takis
 	
+	CREDITS: CloneFigher
 */
 
 --textbox lib, original is by clonefighter!
@@ -44,7 +46,8 @@ function TB:DisplayBox(player, table, move)
 		player.textBox = {
 			tree = table,
 			current = 1,
-			move = move
+			move = move,
+			takisbox = true,
 		}
 		S_StartSound(nil,sfx_tb_tin,player)
     else
@@ -52,7 +55,8 @@ function TB:DisplayBox(player, table, move)
             tree = table,
             current = 1,
             move = move,
-            global = true
+            global = true,
+			takisbox = true,
         }
         for p in players.iterate do
             p.textBox = self.globalBox
@@ -68,12 +72,14 @@ end
 -- Close any box the player might have up.
 function TB:CloseBox(player)
     if player then
-		player.textBoxClose = {
-			xscale = 0,
-			xtween = 0,
-			tics = 17,
-			flag = (player.textBox.move) and V_50TRANS or 0
-		}
+		if player.textBox.takisbox
+			player.textBoxClose = {
+				xscale = 0,
+				xtween = 0,
+				tics = 17,
+				flag = (player.textBox.move) and V_50TRANS or 0
+			}
+		end
 		player.textBox = {}
     else
 		self.globalBox = {}
@@ -198,7 +204,10 @@ addHook("PlayerThink", function(player)
 		return 
 	end
     if player.textBox.global and not TB.globalBox.tree then player.textBox = {}; return end
+    player.textBoxInAction = true
     
+	if not (player.textBox.takisbox) then return end
+	
     if not player.textBox.move
 		player.pflags = $|PF_FULLSTASIS
 		player.powers[pw_flashing] = 1
@@ -213,7 +222,6 @@ addHook("PlayerThink", function(player)
     local box = player.textBox
     local tree = box.tree
     local curbox = tree[player.textBox.current]
-    player.textBoxInAction = true
 	
     -- KeyDown momento
     if player == consoleplayer then player.select = move

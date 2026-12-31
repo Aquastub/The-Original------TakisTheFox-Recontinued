@@ -7,6 +7,9 @@ rawset(_G, "TAKIS_TAUNT_DIST",75*FU)
 
 rawset(_G, "TF_TAUNTKILL",1<<0)
 rawset(_G, "TF_MOBILE",1<<1)
+--bleh
+rawset(_G, "conga_bpm", 167)
+TAKIS_BEATMS["_conga"] = conga_bpm*FU
 
 local function L_ZCollide(mo1,mo2)
 	if mo1.z > mo2.height+mo2.z then return false end
@@ -36,7 +39,7 @@ local function init_smug(p)
 	local menu = takis.tauntmenu
 	
 	takis.taunttime = 12
-	takis.tauntspecial = P_RandomChance(FRACUNIT/10)
+	takis.tauntspecial = P_RandomChance(FU/10)
 	S_StartSound(me,sfx_tawhip)
 	takis.tauntcancel = false
 end
@@ -47,8 +50,21 @@ local function init_conga(p)
 	local menu = takis.tauntmenu
 	
 	takis.tauntextra = {
-		angle = me.angle
+		angle = me.angle,
+		bump = FixedDiv(60*TR*FU, conga_bpm*FU),
+		ticker = 0,
+		--external
+		bpm = conga_bpm,
+		
+		leader = nil,
+		leading = {},
 	}
+	
+	/*
+	for i = 0,#players - 1
+		takis.tauntextra.leading[i] = 0,
+	end
+	*/
 	
 	takis.taunttime = 2
 	takis.stasistic = 2
@@ -120,8 +136,8 @@ local function init_dead(p)
 		timer = 0,
 	}
 	
-	S_StartSound(me,sfx_altdi1)
-	S_StartSound(me,sfx_smack)
+	TakisSoundEffect(me,sfx_altdi1,nil,p)
+	TakisSoundEffect(me,sfx_smack,nil,p)
 	S_StartSound(me,sfx_s3k5d)
 	
 	DoQuake(p,10*FU,15)
@@ -182,6 +198,94 @@ local function think_smug(p)
 
 end
 
+local function TryFollow(p)
+	local me = p.mo
+	local takis = p.takistable
+
+	--player_t
+	local following = takis.tauntextra.following
+	
+	if (following and following.valid)
+	and (following.mo and following.mo.valid)
+	and (following.takistable.taunttime)
+		local theirang = following.takistable.tauntextra.angle
+		if theirang == nil
+		or not following.takistable.taunttime
+		or not (following.mo.health)
+			takis.tauntextra.following = nil
+			return
+		end
+		
+		if R_PointToDist2(me.x,me.y, following.mo.x,following.mo.y) < FixedMul(TAKIS_TAUNT_DIST,me.scale)
+			takis.tauntextra.angle = R_PointToAngle2(me.x,me.y,
+				following.mo.x + P_ReturnThrustX(nil,theirang, -30*following.mo.scale),
+				following.mo.y + P_ReturnThrustY(nil,theirang, -30*following.mo.scale)
+			)
+		else
+			takis.tauntextra.following = nil
+		end
+	end
+	
+	if takis.tauntextra.leading
+		local leadingnum = #takis.tauntextra.leading or 0
+		--if leadingnum == 0 then leadingnum = 7 end
+		
+		if leadingnum <= 0
+			if (takis.tauntextra.hud and takis.tauntextra.hud.valid)
+				P_RemoveMobj(takis.tauntextra.hud)
+				takis.tauntextra.hud = nil
+			end
+		else
+			if not (takis.tauntextra.hud and takis.tauntextra.hud.valid)
+				local hud = P_SpawnMobjFromMobj(me,0,0,FixedDiv(me.height,me.scale),MT_THOK)
+				hud.tics = -1
+				hud.fuse = -1
+				hud.sprite = SPR_TMIS
+				hud.frame = U + 1
+				takis.tauntextra.hud = hud
+			end
+			
+			local hud = takis.tauntextra.hud
+			local off = U
+			local chain = min(leadingnum,7)
+			
+			P_MoveOrigin(hud,
+				me.x, me.y,
+				GetActorZ(me,hud,2)
+			)
+			hud.sprite = SPR_TMIS
+			hud.frame = off + chain
+			hud.spriteyoffset = sin(FixedAngle(leveltime*FU))
+		end
+	else
+		if (takis.tauntextra.hud and takis.tauntextra.hud.valid)
+			P_RemoveMobj(takis.tauntextra.hud)
+			takis.tauntextra.hud = nil
+		end
+	end
+	
+	if takis.tauntextra.leading == nil then return end
+	
+	for k,flwer in ipairs(takis.tauntextra.leading)
+		if not (flwer.takistable)
+			table.remove(takis.tauntextra.leading, k)
+			continue
+		end
+		
+		if not (flwer.takistable.taunttime)
+			table.remove(takis.tauntextra.leading, k)
+			continue
+		end
+		
+		if (flwer.takistable.tauntextra.leader ~= p)
+			table.remove(takis.tauntextra.leading, k)
+			continue
+		end
+		
+	end
+
+end
+
 local function think_conga(p)
 	local me = p.mo
 	local takis = p.takistable
@@ -196,14 +300,20 @@ local function think_conga(p)
 	if takis.kart.sidemove < -15
 		takis.tauntextra.angle = $ + ANG2
 	end
+	takis.tauntextra.ticker = $+1
 	
+	TryFollow(p)
 	local angle = takis.tauntextra.angle
 	p.drawangle = angle
+	
+	--Move back....
+	local oldpos = {me.x,me.y}
 	if P_TryMove(me, 
 		me.x + FixedMul(4*cos(angle),me.scale),
 		me.y + FixedMul(4*sin(angle),me.scale),
 		false
 	)
+		P_TryMove(me, oldpos[1],oldpos[2],true)
 		P_InstaThrust(me,p.drawangle,2*me.scale)
 		P_MovePlayer(p)
 	end
@@ -211,20 +321,46 @@ local function think_conga(p)
 		me.state = S_PLAY_TAKIS_CONGA
 	end
 	
-	local tic = leveltime%24
-	local tic2 = leveltime%48
+	local bumptic = FixedCeil(takis.tauntextra.bump)/FU
+	local tic = takis.tauntextra.ticker%bumptic
+	local tic2 = takis.tauntextra.ticker%(bumptic*2)
 	for i = 0,1
-		takis.spritexscale = $+ease.inoutback((FU/24)*tic,0,FU/3,FU*3) 
-		takis.spriteyscale = $-ease.inoutback((FU/24)*tic,0,FU/3,FU*3) 
+		takis.spritexscale = $+ease.inoutback((FU/bumptic)*tic,0,FU/3,FU*3) 
+		takis.spriteyscale = $-ease.inoutback((FU/bumptic)*tic,0,FU/3,FU*3) 
 	end
 	takis.tiltdo = true
 	takis.tiltvalue = $+FixedAngle(FixedMul(30*FU,
-		(FU/24)*tic*(tic2 >= 24 and 1 or -1)
+		(FU/bumptic)*tic*(tic2 >= (bumptic-1) and 1 or -1)
 	))
 	
 	--cancel conga
 	if (takis.c1)
 	or (takis.tossflag == 1 and takis.tossflag_R)
+		if (takis.tauntextra.leader and takis.tauntextra.leader.takistable.taunttime)
+			--all of this is dogshit i know xd
+			for k,play in ipairs(takis.tauntextra.leader.takistable.tauntextra.leading)
+				if play == p
+					table.remove(
+						takis.tauntextra.leader.takistable.tauntextra.leading,
+						k
+					)
+					break
+				end
+			end
+		end
+		
+		if takis.tauntextra.leading ~= nil
+			for k,flwer in ipairs(takis.tauntextra.leading)
+				flwer.takistable.tauntextra.leader = nil
+				continue
+			end
+		end
+		
+		if (takis.tauntextra.hud and takis.tauntextra.hud.valid)
+			P_RemoveMobj(takis.tauntextra.hud)
+			takis.tauntextra.hud = nil
+		end
+		
 		TakisResetTauntStuff(p)
 		P_RestoreMusic(p)
 		me.state = S_PLAY_STND
@@ -273,7 +409,7 @@ local function think_bat(p)
 				and L_ZCollide(found,ref)
 				and (found.health)
 				and (found ~= me)
-					if CanFlingThing(found)
+					if CanFlingThing(p, found)
 						SpawnBam(ref)
 						SpawnEnemyGibs(thok,found)
 						S_StartSound(found,sfx_smack)
@@ -323,6 +459,8 @@ local function think_bat(p)
 			if didit
 				TakisResetTauntStuff(p)
 			end
+			if thok and thok.valid then P_RemoveMobj(thok) end
+			
 			return didit
 		end
 	end
@@ -338,7 +476,7 @@ local function think_bird(p)
 	if me.state == S_PLAY_TAKIS_BIRD
 		local cap = 6
 		local off = takis.tauntextra.offset and 6 or 0
-		local ticker = (takis.taunttime-2)/4 % cap
+		local ticker = (takis.taunttime-2)/3 % cap
 		
 		if (((takis.taunttime-2)*4) % (cap*4)) == 20
 			takis.tauntextra.loops = $+1
@@ -431,14 +569,37 @@ end
 local function join_conga(leader,joiner)
 	joiner.mo.angle = leader.takistable.tauntextra.angle
 	joiner.takistable.tauntextra.angle = joiner.mo.angle
+	joiner.takistable.tauntextra.following = leader
 	
-	local lead = leader.mo
+	--this guys apart of a chain
+	if leader.takistable.tauntextra.leader
+		joiner.takistable.tauntextra.leader = leader.takistable.tauntextra.leader
+	--this guys leading the chain
+	else
+		joiner.takistable.tauntextra.leader = leader
+	end
+	
+	--nice
+	table.insert(joiner.takistable.tauntextra.leader.takistable.tauntextra.leading,
+		joiner
+	)
+	
+	local lead = joiner.takistable.tauntextra.following.mo
 	local angle = joiner.mo.angle
 	P_TryMove(joiner.mo,
 		lead.x + P_ReturnThrustX(nil,angle,-40*lead.scale),
 		lead.y + P_ReturnThrustY(nil,angle,-40*lead.scale),
 		false
 	)
+	
+end
+
+--allow use anyways
+local function reject_bat(p,usable)
+	if usable then return end
+	
+	p.takis_shortstoppush = true
+	return true
 end
 
 rawset(_G, "TAKIS_TAUNT_INIT", {
@@ -486,6 +647,7 @@ rawset(_G, "TAKIS_TAUNT_REJECT", {
 	[5] = think_bird,
 	[6] = think_yeah,
 */
+	[4] = reject_bat,
 })
 
 rawset(_G, "TakisIsTauntUsable",function(p,tauntid,onlychecks)
@@ -510,8 +672,12 @@ rawset(_G, "TakisIsTauntUsable",function(p,tauntid,onlychecks)
 		usable = false
 	end
 	
+	if (p.powers[pw_carry] ~= CR_NONE)
+		usable = false
+	end
+	
 	if TAKIS_TAUNT_REJECT[tauntid] ~= nil
-		usable = TAKIS_TAUNT_REJECT[tauntid](p)
+		usable = TAKIS_TAUNT_REJECT[tauntid](p, usable)
 	end
 	
 	if not usable

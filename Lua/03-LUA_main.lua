@@ -150,7 +150,7 @@
 	-[done]fix ach page overscroll
 	-[done]no recov jump in bm
 	-[done]explosion effects
-	-update all maps to use udmf
+	-[done]update all maps to use udmf
 	-[done?]getting hit and drrr instakill cause desynchs?
 	-[done]somethings resetting our state constantly, noticable when sliding
 	-[done?]HH in ptsr seems to be causing desynchs?
@@ -170,6 +170,10 @@
 	-make viewmodel angle adjust client side and handled in hud
 	 because ping makes it look a little weird
 	-[done]some dust effects are too large at smaller scalees
+	-[done]change player.textbox for textbox lib
+	-[done]cassette emblems hide correctly for nights emblems (MF_NIGHTSITEM &~MF_SPECIAL)
+	 just remove the cassettes lmao
+	-takis damage and deathfunny dying are laggy
 	
 	--ANIM TODO
 	-[done]redo smug sprites
@@ -183,6 +187,7 @@
 	-[done]specki BLOX anims
 	-[done]crate gibs
 	-[done]driftspark papersprites
+	-remap all index 0 (pure white) to index 1 (off white)
 	
 	--PLANNED MAPHEADERS
 	--document this in some sorta manual on the mb page?
@@ -199,12 +204,12 @@
 	
 	--OTHER SHIT
 	-update tut map for new transfos and fix stuff
-	-make takis work for 2.2.15
 	
 */
 
 --leave some invuln for the rest of the cast, you greedy jerk!
 local flashingtics = flashingtics/2
+local liteBuild = dofile("liteBuild.lua")
 
 --thanks katsy for this function
 local function stupidbouncesectors(mobj, sector)
@@ -275,6 +280,106 @@ local function spillrings(p,spillall)
 	P_PlayerEmeraldBurst(p)
 end
 
+--enemy knockback
+local function canslingshot(p, takis)
+	local lenient = 8 + p.cmd.latency
+	
+	--clutch spin
+	if ( ((takis.clutchcombo >= 1)
+	and (takis.clutchgood >= TR - lenient))
+	--or we just clutched but didnt spam
+	or (takis.clutchtime >= (23 - lenient) and takis.clutchgood >= 0 and takis.clutchingtime >= (lenient - p.cmd.latency)) )
+	--feels nice
+	or takis.clutchspin
+		return true
+	end
+	return false
+end
+
+local function stopmom(takis,me,ang, forced)
+	local dostop = true
+	/*
+	if takis.accspeed < (takis.in2D and (50*FU)*3/4 or 50*FU)
+		dostop = true
+	end
+	*/
+	
+	if canslingshot(me.player, takis) then dostop = false; end
+	if forced then dostop = true end
+	
+	if dostop
+		if (me.player.powers[pw_invulnerability] == 0)
+		and not (me.player.pflags & PF_SPINNING)
+		/*
+		and not (HAPPY_HOUR.othergt
+		and HAPPY_HOUR.happyhour)
+		*/
+			me.momx,me.momy = 0,0
+			me.state = S_PLAY_TAKIS_KILLBASH
+			TakisResetHammerTime(me.player)
+			L_ZLaunch(me,6*FU)
+			P_Thrust(me,ang,-6*me.scale)
+			takis.ropeletgo = 8
+			takis.bashspin = 0
+		end
+	else
+		--S_StartSound(me,sfx_takcat)
+		P_Thrust(me,TakisMomAngle(me),13*me.scale)
+		
+		for i = 0,9
+			TakisDoWindLines(me)
+		end
+		
+		if not (me.player.pflags & PF_SPINNING or me.player.inkart)
+			takis.bashspin = TR/2
+			takis.clutchspin = TR*3/4
+		end
+	end
+	
+	return not dostop
+	
+	/*
+	takis.hitlag.tics = TR/4
+	takis.hitlag.speed = takis.accspeed
+	takis.hitlag.momz = me.momz*takis.gravflip
+	takis.hitlag.angle = me.player.drawangle
+	takis.hitlag.frame = me.frame
+	takis.hitlag.sprite2 = me.sprite2
+	takis.hitlag.pflags = me.player.pflags
+	*/
+end
+
+local function generic_slingshot(p,me,takis, stop_ang)
+	local didit = false
+	if canslingshot(p, takis)
+		P_Thrust(me,TakisMomAngle(me),13*me.scale)
+		
+		for i = 0,9
+			TakisDoWindLines(me)
+		end
+		
+		if not (p.pflags & PF_SPINNING or p.inkart)
+			takis.bashspin = TR/2
+			takis.clutchspin = TR*3/4 + p.cmd.latency
+		end
+		
+		S_StartSound(me,sfx_takcat)
+		
+		--reset clutch timer
+		takis.clutchtime = 23
+		takis.clutchspamtime = 23
+		takis.clutchmisfire = TR
+		
+		didit = true
+	else
+		takis.afterimaging = false
+		stopmom(takis,me,
+			stop_ang ~= nil and stop_ang or TakisMomAngle(me)
+		)
+	end
+	return didit
+end
+
 local ranktonum = {
 	["P"] = 6,
 	["S"] = 5,
@@ -286,6 +391,7 @@ local ranktonum = {
 
 --"Trust me, I'm a programmer."
 --theres GOTTA be a better way to do this
+/*
 local emdex = {
 	[0] = 0,
 	[EMERALD1] = 1,
@@ -295,19 +401,20 @@ local emdex = {
 	[EMERALD1|EMERALD2|EMERALD3|EMERALD4|EMERALD5] = 5,
 	[EMERALD1|EMERALD2|EMERALD3|EMERALD4|EMERALD5|EMERALD6] = 6,
 }
+*/
+
+local camerafreeze = {
+	x = 0,
+	y = 0,
+	z = 0,
+	disp = nil,
+	tics = 0,
+}
 
 addHook("PreThinkFrame",function()
 	for p in players.iterate
-		if not p
-		or not p.valid
-			continue
-		end
-		
-		--p.HAPPY_HOURscream = {}
-		
-		if not p.takistable
-			continue
-		end
+		if not (p and p.valid) then continue end
+		if not p.takistable then continue end
 		
 		local me = p.realmo
 		local takis = p.takistable
@@ -320,8 +427,6 @@ addHook("PreThinkFrame",function()
 			momy = p.realmo.momy,
 			momz = p.realmo.momz
 		}
-		takis.lastangle = p.cmd.angleturn << 16
-		takis.lastaiming = p.aiming
 		
 		--handle input stuff here now because ermmmm
 		--pw_nocontrol stuff
@@ -407,6 +512,13 @@ addHook("PreThinkFrame",function()
 			--P_MoveOrigin(
 		end
 		
+		if me.skin == TAKIS_SKIN
+		and (p.powers[pw_carry] == CR_NIGHTSMODE)
+			if takis.use == 1
+				TakisDoClutch(p)
+				p.cmd.buttons = $ &~BT_USE
+			end
+		end
 	end
 end)
 
@@ -418,7 +530,6 @@ addHook("PlayerThink", function(p)
 	
 	if not p.takistable
 		TakisInitTable(p)
-		--return
 	end
 	
 	if not p.takistable.io.loaded
@@ -448,7 +559,7 @@ addHook("PlayerThink", function(p)
 		local takis = p.takistable
 		
 		if (me.flags & MF_NOTHINK)
-		and not ((gametype == GT_PTSR or HAPPY_HOUR.othergt and HAPPY_HOUR.gameover) or gametype == GT_ZE2)
+		and not ((gametype == GT_PTSPICER or HAPPY_HOUR.othergt and HAPPY_HOUR.gameover) or gametype == GT_ZE2)
 			return
 		end
 		
@@ -499,6 +610,13 @@ addHook("PlayerThink", function(p)
 			takis.accspeed = FixedDiv(abs(FixedHypot(momx,momy)), me.scale)
 			takis.rmomz = -(takis.railing.new.z - takis.railing.z)
 		end
+		if (p.powers[pw_carry] == CR_GENERIC)
+		and (me.tracer and me.tracer.valid)
+			local momx,momy = me.tracer.momx,me.tracer.momy
+			takis.accspeed = FixedDiv(abs(FixedHypot(momx,momy)), me.scale)
+			takis.rmomz = me.tracer.momz	
+		end
+		
 		takis.gravflip = P_MobjFlip(me)
 		
 		TakisHappyHourThinker(p)
@@ -566,7 +684,14 @@ addHook("PlayerThink", function(p)
 			end
 			*/
 			
-
+			--dude stop!!!
+			if (p.charflags & SF_SUPER)
+				p.charflags = $ &~SF_SUPER
+				if p.powers[pw_super]
+					p.powers[pw_super] = 0
+					P_KillMobj(me,nil,nil,DMG_INSTAKILL)
+				end
+			end
 			
 		 	if (takis.dived and me.state == S_PLAY_GLIDE)
 				p.drawangle = TakisMomAngle(me)
@@ -727,26 +852,70 @@ addHook("PlayerThink", function(p)
 			end
 			
 			--add ffoxD's FFDMomentum here because its awesome
-			if (p.cmd.forwardmove or p.cmd.sidemove)
-			and takis.accspeed >= p.normalspeed
-			and me.friction < FU
-			and not takis.inSRBZ
-				me.friction = FU
-			end
-			
-			if me.friction > 29*FU/32
-				if not (takis.frictionfreeze)
-					--if not (leveltime % 4)
-					if takis.onGround
-					and not p.powers[pw_sneakers]
-						me.friction = $-(FU/200)
-					end
-				else
-					takis.frictionfreeze = $-1
-					if takis.accspeed >= 80*FU
-						takis.frictionfreeze = $/2
+			do
+				local topspeed = p.normalspeed
+				if (me.state == S_PLAY_RUN)
+					topspeed = p.runspeed + 2*FU
+				end
+				
+				if (gametyperules & GTR_FRIENDLY)
+					if (p.cmd.forwardmove or p.cmd.sidemove)
+					and takis.accspeed >= topspeed
+					and me.friction < FU
+						me.friction = FU - FU/50
 					end
 				end
+				
+				if me.friction > ORIG_FRICTION
+				and not p.spectator
+					if (takis.frictionfreeze == 0)
+						local offset = takis.accspeed - topspeed
+						
+						--staying at slightly above top speed
+						if (offset <= FU*3/2)
+							takis.frictionremove = $ + 1
+							if takis.frictionremove >= TR/2
+								me.friction = ORIG_FRICTION
+							end
+						else
+							takis.frictionremove = 0
+						end
+						
+						/*
+						if takis.onGround
+						and not p.powers[pw_sneakers]
+							local lastremove = takis.frictionremove
+							local offset = takis.accspeed - topspeed
+							takis.frictionremove = ease.inoutexpo(
+								FixedDiv(offset, 80*FU),
+								FU - ORIG_FRICTION,
+								0
+							)
+							print(string.format("frac %f\n end %f\n fr %f",
+								FU - FixedDiv(offset, 80*FU),
+								FU - ORIG_FRICTION,
+								takis.frictionremove
+							))
+							
+							takis.frictionremove = max($,0)
+							
+							me.friction = max(max(me.friction,FU) - takis.frictionremove, ORIG_FRICTION)
+						end
+						*/
+					else
+						takis.frictionfreeze = $-1
+						if takis.accspeed >= 80*FU
+							takis.frictionfreeze = $/2
+						end
+						takis.frictionfreeze = max($,0)
+						takis.frictionremove = 0
+						me.friction = FU
+					end
+				else
+					takis.frictionfreeze = 0
+					takis.frictionremove = 0
+				end
+				takis.current_friction = me.friction
 			end
 			
 			--spin specials
@@ -771,7 +940,7 @@ addHook("PlayerThink", function(p)
 					and (p.realtime > 0)
 					and not (takis.c2 and me.state == S_PLAY_TAKIS_SLIDE)
 					and not (takis.noability & NOABIL_CLUTCH)
-						
+					and not (takis.inwaterslide)
 						TakisDoClutch(p)
 						
 					end
@@ -785,7 +954,7 @@ addHook("PlayerThink", function(p)
 					and (takis.notCarried)
 					and not (takis.noability & NOABIL_HAMMER)
 					and not (takis.bombdive.started)
-						S_StartSoundAtVolume(me,sfx_airham,3*255/5)
+						S_StartSoundAtVolume(me,sfx_airham, 255*9/10)
 						takis.hammerblastdown = 1
 						p.pflags = $|PF_THOKKED
 						takis.thokked = true
@@ -806,6 +975,7 @@ addHook("PlayerThink", function(p)
 					and takis.use < 13
 					and takis.wavedashcapable
 					and not (takis.noability & NOABIL_WAVEDASH)
+					and not (marathonmode or modeattacking)
 						p.pflags = $ &~(PF_JUMPED)
 						P_SetObjectMomZ(me,-8*FU)
 						
@@ -880,7 +1050,8 @@ addHook("PlayerThink", function(p)
 					and not (takis.bombdive.started)
 					and not (takis.inPain or takis.inFakePain)
 						takis.hammerblastjumped = 0
-					
+						takis.bashspin = 0
+						
 						local ang = GetControlAngle(p)
 						S_StartSound(me,takis.inWater and sfx_splash or sfx_takdiv)
 						
@@ -904,8 +1075,8 @@ addHook("PlayerThink", function(p)
 						p.drawangle = ang
 						--CreateWindRing(p,me)
 						TakisSpawnDustRing(me,16*me.scale,0)
-
-						p.pflags = $|PF_THOKKED &~(PF_JUMPED)
+						
+						p.pflags = $|PF_THOKKED &~(PF_JUMPED|PF_SPINNING)
 						takis.dived = true
 						takis.thokked = true
 						
@@ -1090,17 +1261,22 @@ addHook("PlayerThink", function(p)
 					or (takis.tossflag == 1 and takis.tossflag_R)
 					or (p.playerstate ~= PST_LIVE)
 						menu.closingtime = TR/2
+						menu.cursor = 1
+						menu.open = false
 					end
 					
+					--cursor
 					if (takis.io.tmcursorstyle == 2)
 						if (takis.weaponnext == 1)
 							if (menu.cursor < 7)
 								menu.cursor = $+1
+								S_StartSound(nil,sfx_menu1,p)
 							end
 						end
 						if (takis.weaponprev == 1)
 							if (menu.cursor > 1)
 								menu.cursor = $-1
+								S_StartSound(nil,sfx_menu1,p)
 							end
 						end
 					end
@@ -1273,12 +1449,21 @@ addHook("PlayerThink", function(p)
 				and not (takis.inwaterslide or takis.resettingtoslide)
 				and not (takis.noability & NOABIL_SLIDE)
 				and takis.notCarried
-					local ang = p.drawangle
+					local ang = GetControlAngle(p)
+					
 					--manual mode
+					/*
 					if (p.pflags & (PF_ANALOGMODE|PF_DIRECTIONCHAR)) == PF_DIRECTIONCHAR
 					and takis.io.nostrafe
 						ang = me.angle
 					end
+					
+					if takis.bashendangle ~= nil
+						ang = takis.bashendangle
+					elseif takis.bashspin
+						ang = me.angle
+					end
+					*/
 					
 					S_StartSound(me,sfx_eeugh)
 					S_StartSound(me,sfx_taksld)
@@ -1293,10 +1478,17 @@ addHook("PlayerThink", function(p)
 					)
 					*/
 					
-					local thrust = 20*FU+(4*takis.accspeed/5)
-					if thrust > 60*FU then thrust = 0 end
+					local thrust = 7*FU + (takis.accspeed)
+					if thrust > 45*FU
+						if (takis.accspeed < 45*FU)
+							thrust = (45*FU - takis.accspeed) + takis.accspeed
+						else
+							thrust = 0
+						end
+					end
+					
 					thrust = FixedMul($,me.scale)
-					if thrust
+					if thrust > 0
 						P_InstaThrust(me,ang,thrust)
 					end
 					
@@ -1304,7 +1496,7 @@ addHook("PlayerThink", function(p)
 					p.pflags = $|PF_SPINNING
 					P_MovePlayer(p)
 					if not ((p.cmd.forwardmove) and (p.cmd.sidemove))
-					and takis.accspeed < 13*FU
+					and takis.accspeed + thrust < 14*FU
 						takis.slidetime = max(1,$)
 						P_InstaThrust(me,ang,15*me.scale)
 					end
@@ -1350,7 +1542,7 @@ addHook("PlayerThink", function(p)
 				end
 				
 				if not takis.shotgunned
-				
+					
 					--shield ability
 					--team new
 					local shielduse = takis.c2 == 1
@@ -1571,18 +1763,21 @@ addHook("PlayerThink", function(p)
 			
 			if me.sprite2 == SPR2_PAIN
 			and me.health
-				me.frame = (leveltime%4)/2
+				me.frame = (leveltime/2) % (skins[p.skin].sprites[SPR2_PAIN].numframes)
 			end
 			
 			if (p.pflags & PF_JUMPED) and not (takis.thokked)
-			and (me.state == S_PLAY_JUMP or me.state == S_PLAY_SPRING)
+			and ((me.state == S_PLAY_JUMP or me.state == S_PLAY_SPRING)
+			or (me.state == S_PLAY_TAKIS_TORNADO and takis.bashspin))
 				takis.thokked = false
 				takis.dived = false
 				takis.jumptime = $+1
-				if takis.jumptime < 3
-					me.state = S_PLAY_SPRING
-				elseif me.state ~= S_PLAY_JUMP
-					me.state = S_PLAY_JUMP
+				if not takis.bashspin
+					if takis.jumptime < 3
+						me.state = S_PLAY_SPRING
+					elseif me.state ~= S_PLAY_JUMP
+						me.state = S_PLAY_JUMP
+					end
 				end
 			else
 				takis.jumptime = 0
@@ -1651,166 +1846,13 @@ addHook("PlayerThink", function(p)
 			--hammerblast thinker
 			--hammerblast stuff
 			if takis.hammerblastdown
-				p.charflags = $ &~SF_RUNONWATER
-				p.powers[pw_strong] = $|(STR_SPRING|STR_HEAVY|STR_SPIKE)
-				takis.noability = $|NOABIL_SHOTGUN|NOABIL_HAMMER
-				--control better
-				p.thrustfactor = $*3/2
-				p.drawangle = me.angle
-				
-				if (p.pflags & PF_SHIELDABILITY)
-					p.pflags = $ &~PF_SHIELDABILITY
-				end
-				
-				--right side up lol
-				me.pitch = FixedMul($,FU*3/4)
-				me.roll = FixedMul($,FU*3/4)
-				
-				if (takis.shotgunned)
-					if me.state ~= S_PLAY_TAKIS_SHOTGUNSTOMP
-						me.state = S_PLAY_TAKIS_SHOTGUNSTOMP
-						p.panim = PA_FALL
-					end
-					--wind ring
-					if not (takis.hammerblastdown % 6)
-					and takis.hammerblastdown > 6
-					and (me.momz*takis.gravflip < 0)
-						local ring = P_SpawnMobjFromMobj(me,
-							0,0,-5*me.scale*takis.gravflip,MT_THOK --MT_WINDRINGLOL
-						)
-						if (ring and ring.valid)
-							ring.renderflags = RF_FLOORSPRITE
-							ring.frame = $|FF_TRANS50
-							ring.startingtrans = FF_TRANS50
-							ring.scale = FixedDiv(me.scale,2*FU)
-							P_SetObjectMomZ(ring,10*me.scale)
-							--i thought this would fade out the object
-							ring.fuse = 10
-							ring.destscale = FixedMul(ring.scale,2*FU)
-							ring.colorized = true
-							ring.color = SKINCOLOR_WHITE
-							ring.state = S_SOAPYWINDRINGLOL
-						end
-					end
-					
-				else
-					if me.state ~= S_PLAY_MELEE
-						me.state = S_PLAY_MELEE
-					end
-					
-				end
-				
-				takis.hammerblastjumped = 0
-				if takis.hammerblastdown == 1
-					L_ZLaunch(me,12*FU)
-					takis.hammerblastwentdown = false
-				end
-				
-				takis.thokked,takis.dived = true,true
-				
-				if takis.in2D
-					p.drawangle = takis.hammerblastangle
-				end
-				
-				me.momz = $+P_GetMobjGravity(me)
-				
-				local dontdostuff = false
-				
-				--the main stuff
-				local fallingspeed = (8*me.scale)
-				if (takis.inWater) then fallingspeed = $*3/4 end
-				if me.momz*takis.gravflip <= fallingspeed
-				or takis.hammerblastwentdown == true
-					
-					--me.momz = $*15/8
-					me.momz = $-((me.scale*11/10)*takis.gravflip)
-					if (takis.shotgunned)
-						me.momz = $-((me.scale*14/10)*takis.gravflip)
-					end
-					if p.powers[pw_shield] & SH_FORCE
-						me.momz = $+P_GetMobjGravity(me)
-					end
-					
-					takis.hammerblastwentdown = true
-					
-					if not (takis.shotgunned)
-						if not S_SoundPlaying(me,sfx_takhmb)
-							S_StartSoundAtVolume(me,sfx_takhmb,255*9/10)
-						end
-						
-						if takis.hammerblastdown
-						and (takis.hammerblastdown % 5 == 0)
-						and (me.momz*takis.gravflip <= 16*me.scale)
-							P_SpawnGhostMobj(me)
-						end
-					end
-					
-					if not (takis.shotgunned)
-						dontdostuff = TakisHammerBlastHitbox(p)
-					end
-					
-				end
-				
-				local superspeed = -60*me.scale
-				if (me.momz*takis.gravflip <= superspeed + 5*me.scale)
-				and not (takis.lastmomz*takis.gravflip <= superspeed + 5*me.scale)
-					S_StartSound(me,sfx_fastfl)
-				end
-				
-				takis.hammerblastdown = $+1
-				
-				local domoves = true
-				--cancel conds.
-				if not (takis.notCarried)
-					if ((takis.hammerblasthitbox) and (takis.hammerblasthitbox.valid))
-						P_RemoveMobj(takis.hammerblasthitbox)
-						takis.hammerblasthitbox = nil
-					end
-					takis.hammerblastdown = 0
-					domoves = false
-				elseif (me.eflags & MFE_SPRUNG
-				or takis.fakesprung)
-					takis.hammerblastdown = 0
-					me.state = S_PLAY_SPRING
-					TakisResetState(p)
-					
-					p.pflags = $ &~(PF_JUMPED|PF_THOKKED)
-					takis.thokked = false
-					takis.dived = false
-					domoves = false
-				elseif not me.health
-				or ((takis.inPain) or (takis.inFakePain))
-				or not (takis.notCarried)
-					if ((takis.hammerblasthitbox) and (takis.hammerblasthitbox.valid))
-						P_RemoveMobj(takis.hammerblasthitbox)
-						takis.hammerblasthitbox = nil
-					end
-					takis.hammerblastdown = 0
-					domoves = false
-				elseif dontdostuff
-					takis.hammerblastdown = 0
-					domoves = false				
-				end
-				
-				if not (takis.shotgunned)
-					takis.dontlanddust = true
-				end
-				
-				--hit ground
-				if (takis.onGround or P_CheckDeathPitCollide(me))
-				or (stupidbouncesectors(me,me.subsector.sector))
-				or (takis.justHitFloor)
-					TakisDoHammerBlastLand(p,domoves)
-				end
+				TakisAbilityHelpers.hammerthinker(p)
 			else
 				p.powers[pw_strong] = $ &~(STR_SPRING|STR_HEAVY)
 				if takis.transfo & TRANSFO_METAL
 					p.powers[pw_strong] = $|STR_HEAVY
 				end
-				if ((takis.hammerblasthitbox) and (takis.hammerblasthitbox.valid))
-					P_RemoveMobj(takis.hammerblasthitbox)
-					takis.hammerblasthitbox = nil
-				end
+				takis.hammerblastup = 0
 				takis.shotgunshotdown = false
 				S_StopSoundByID(me,sfx_fastfl)
 				S_StopSoundByID(me,sfx_takhmb)
@@ -1827,9 +1869,10 @@ addHook("PlayerThink", function(p)
 			if stupidbouncesectors(me,me.subsector.sector)
 			and me.health
 				if me.state ~= S_PLAY_ROLL
+				and not takis.onGround
 					me.state = S_PLAY_ROLL
 				end
-				p.pflags = $|PF_JUMPED &~PF_THOKKED
+				p.pflags = $|PF_JUMPED &~(PF_THOKKED|PF_SHIELDABILITY)
 				takis.thokked = false
 				takis.dived = false
 			end
@@ -1863,6 +1906,19 @@ addHook("PlayerThink", function(p)
 					local cart = me.tracer
 					TakisResetHammerTime(p)
 					
+					local momx,momy = me.x - takis.lastpos.x, me.y - takis.lastpos.y
+					takis.accspeed = FixedDiv(abs(FixedHypot(momx,momy)), me.scale)
+					takis.rmomz = -(takis.railing.new.z - takis.railing.z)
+					if takis.use == 1
+					and not (takis.inPain)
+						TakisDoClutch(p,cart)
+					end
+					if (takis.inPain)
+					and takis.accspeed >= 15*cart.scale
+						cart.momx = $*9/10
+						cart.momy = $*9/10
+					end
+					
 					--Moved here to remove a mobjthinker
 					if (cart and cart.valid)
 					and (cart.health and me.health)
@@ -1894,10 +1950,12 @@ addHook("PlayerThink", function(p)
 						momy
 					)
 					
+					/*
 					do
 						me.pitch = FixedAngle(FixedMul(momz*2,cos(angle)))
 						me.roll = FixedAngle(FixedMul(momz*2,sin(angle)))
 					end
+					*/
 					
 					if not GS_RAILS.HangRail(me,gs.myrail)
 					and (takis.accspeed >= 12*FU)
@@ -1957,20 +2015,23 @@ addHook("PlayerThink", function(p)
 			if p.inkart
 				takis.noability = $|NOABIL_TRANSFO &~NOABIL_AFTERIMAGE
 			end
-	
+			
 			if not (takis.noability & NOABIL_AFTERIMAGE)
 				if takis.clutchingtime
 				or takis.glowyeffects
-				and ((me.health) or (p.playerstate == PST_LIVE))
 				or (takis.hammerblastdown and (me.momz*takis.gravflip <= -60*me.scale)
 					and not takis.shotgunned)
 				or (takis.drilleffect and takis.drilleffect.valid)
-				and not takis.shotgunned
+				or (takis.clutchnights)
 				or (takis.bashtime)
+				/*
 				or (p.inkart and (me.tracer and me.tracer.valid) and me.tracer.type == MT_TAKIS_KART_HELPER 
 					and takis.accspeed >= 45*FU --FixedHypot(me.tracer.momx,me.tracer.momy) >= 45*FU
 					and (true == false)
 				)
+				*/
+				or (takis.transfo & TRANSFO_BALL and takis.accspeed >= 50*FU)
+				and ((me.health) or (p.playerstate == PST_LIVE))
 					if not takis.shotgunned
 						takis.clutchingtime = $+1
 					end
@@ -2051,18 +2112,8 @@ addHook("PlayerThink", function(p)
 					--p.powers[pw_strong] = $|STR_WALL
 					
 					if TakisDirBreak(p,me,p.drawangle)
-						if takis.accspeed < (6*(40*FU)/5)
-							takis.afterimaging = false
-							me.momx,me.momy = 0,0
-							me.state = S_PLAY_TAKIS_KILLBASH
-							TakisResetHammerTime(p)
-							L_ZLaunch(me,6*me.scale)
-							P_Thrust(me,
-								TakisMomAngle(me),
-								-6*me.scale
-							)
-							takis.ropeletgo = 8
-						end
+					and not (p.pflags & PF_SPINNING)
+						generic_slingshot(p,me,takis)
 						S_StartSound(me,sfx_takmcn)
 						DoQuake(p,45*FU,19)
 					end
@@ -2073,8 +2124,8 @@ addHook("PlayerThink", function(p)
 						p.charflags = $ &~(SF_RUNONWATER)
 					end
 					
-					if not (p.pflags & PF_SPINNING)
-					and not (takis.glowyeffects)
+					--if not (p.pflags & PF_SPINNING)
+					if not (takis.glowyeffects)
 					and not (takis.clutchingtime % 2)
 						TakisCreateAfterimage(p,me)
 					end
@@ -2136,14 +2187,24 @@ addHook("PlayerThink", function(p)
 			
 			if not takis.afterimaging
 				if me.state == S_PLAY_DASH
-					me.state = S_PLAY_TAKIS_RESETSTATE
+					--doin this weird shit because there'd be a frame
+					--where youd be in the walk state when above runspeed
+					if (takis.accspeed) >= p.runspeed
+						me.state = S_PLAY_RUN
+					else
+						me.state = S_PLAY_WALK
+					end
+					
+					TakisResetState(p)
+					--me.state = S_PLAY_TAKIS_RESETSTATE
 				end
 			end
 			
 			--momentum based squash and stretch
 			if not takis.dontlanddust
-			and abs(me.momz) >= 18*me.scale
-				local mom = FixedDiv(abs(me.momz),me.scale)-18*FU
+			and abs(takis.rmomz) >= 18*me.scale
+			and not takis.onGround
+				local mom = FixedDiv(abs(takis.rmomz),me.scale)-18*FU
 				mom = $/50
 				mom = -min($,FU*4/5)
 				takis.spritexscale,
@@ -2151,20 +2212,33 @@ addHook("PlayerThink", function(p)
 			end
 			
 			if takis.bashspin
+			and not ((p.pflags & PF_SPINNING)
+			or p.skidtime and me.state == S_PLAY_SKID
+			or (takis.inPain and takis.inFakePain))
 				if me.state ~= S_PLAY_TAKIS_TORNADO
 					me.state = S_PLAY_TAKIS_TORNADO
 				end
+				if takis.bashspin == 1 then takis.bashendangle = p.drawangle end
 				p.drawangle = me.angle - (takis.bashspin*ANG30)
 				takis.bashspin = $-1
-			elseif p.powers[pw_carry] == CR_NONE
-			and me.state == S_PLAY_TAKIS_TORNADO
-				me.state = S_PLAY_STND
-				TakisResetState(p)
+			else
+				if (p.skidtime and me.state == S_PLAY_SKID)
+				or (p.pflags & PF_SPINNING)
+				or (takis.inPain and takis.inFakePain)
+					takis.bashspin = 0
+				end
 				
-				if takis.hammerblastjumped
-					me.state = S_PLAY_SPIN
+				if (p.powers[pw_carry] == CR_NONE or p.powers[pw_carry] == CR_ROLLOUT)
+				and me.state == S_PLAY_TAKIS_TORNADO
+					me.state = S_PLAY_WALK
+					TakisResetState(p)
+					
+					if takis.hammerblastjumped
+						me.state = S_PLAY_SPIN
+					end
 				end
 			end
+			if not takis.bashspin then takis.bashendangle = nil end
 			if takis.bashspin < 0 then takis.bashspin = 0 end
 			
 			if takis.onGround
@@ -2185,7 +2259,12 @@ addHook("PlayerThink", function(p)
 			--stuff to do while grounded
 			if takis.onGround
 				if not p.inkart
-					takis.coyote = 8+(p.cmd.latency)
+				and p.playerstate == PST_LIVE
+					if (gametyperules & GTR_FRIENDLY)
+						takis.coyote = 8+(p.cmd.latency)
+					else
+						takis.coyote = 0
+					end
 				end
 				takis.bashcooldown = false
 				takis.slopeairtime = false
@@ -2221,6 +2300,7 @@ addHook("PlayerThink", function(p)
 				if p.pflags & PF_SPINNING
 					takis.thokked = false
 					p.pflags = $ &~PF_THOKKED
+					
 					if takis.accspeed >= 10*FU
 					and (me.state == S_PLAY_TAKIS_SLIDE)
 						local chance = P_RandomChance(FU/3)
@@ -2259,8 +2339,12 @@ addHook("PlayerThink", function(p)
 							end
 						end
 						
-						P_ButteredSlope(me)
-						takis.clutchingtime = $-2
+						local angle,thrust = getslopeinfluence(me,p)
+						if angle ~= nil
+							P_Thrust(me,angle,thrust*3/4)
+						end
+						
+						takis.clutchingtime = 0
 						takis.noability = $|NOABIL_SHOTGUN|NOABIL_AFTERIMAGE
 					end
 				end
@@ -2273,12 +2357,14 @@ addHook("PlayerThink", function(p)
 				
 				--keep sliding
 				if (takis.c2)
+				and (takis.c3 == 0)
 				and (takis.accspeed > 5*FU)
 				and (takis.onGround)
 				and (takis.notCarried)
 				and (not shouldntcontinueslide)
 				and (not (takis.noability & NOABIL_SLIDE)
 				and not (takis.transfo & TRANSFO_BALL))
+				and not (p.pflags & PF_SPINNING)
 					if me.state ~= S_PLAY_TAKIS_SLIDE
 					and me.health
 						takis.bashspin = 0
@@ -2319,7 +2405,7 @@ addHook("PlayerThink", function(p)
 					takis.slidetime = max(1,$)
 					p.pflags = $|PF_SPINNING
 				end
-					
+				
 				--footsteps
 				if (me.state == S_PLAY_WALK
 				or me.sprite2 == SPR2_WALK
@@ -2331,7 +2417,7 @@ addHook("PlayerThink", function(p)
 				or me.sprite2 == SPR2_DASH)
 				
 				and (me.health)
-				and not (takis.dontfootdust or takis.inSaxaMM)
+				and not (takis.dontfootdust)
 				and not p.inkart
 					local frame = me.frame & FF_FRAMEMASK
 					local dostep = false
@@ -2362,8 +2448,8 @@ addHook("PlayerThink", function(p)
 								sfx = sfx_takst6
 							end
 							
-							S_StartSoundAtVolume(me,sfx_takst0,255/2)
-							S_StartSound(me,sfx)
+							TakisSoundEffect(me,sfx_takst0,255/2,p)
+							TakisSoundEffect(me,sfx,nil,p)
 							takis.steppedthisframe = true
 							
 							if state ~= S_PLAY_RUN
@@ -2430,18 +2516,18 @@ addHook("PlayerThink", function(p)
 				and not P_CheckDeathPitCollide(me)
 				and me.health
 				and not p.inkart
-				and not takis.inSaxaMM
 					if (takis.dontlanddust == false)
 					and (takis.onPosZ)
-						
-						S_StartSoundAtVolume(me,sfx_takst0,255*4/5)
-						S_StartSound(me,sfx_takst4)
+						TakisSoundEffect(me,sfx_takst0,255*4/5,p)
+						TakisSoundEffect(me,sfx_takst4,nil,p)
 						p.jp = 1
 						p.jt = -5
-						if takis.lastmomz*takis.gravflip <= -18*me.scale
+						
+						local grav = -abs(P_GetMobjGravity(me))
+						if takis.lastmomz*takis.gravflip <= 35*grav
 							local momz = takis.lastmomz*takis.gravflip
 							local rich = 10*FU
-							S_StartSoundAtVolume(me,sfx_taklfh,255*4/5)
+							TakisSoundEffect(me,sfx_taklfh,255*4/5,p)
 							p.jt = -7
 							
 							if momz+18*me.scale < 0
@@ -2478,7 +2564,8 @@ addHook("PlayerThink", function(p)
 							)
 							dust.momx = FixedMul(FixedMul(sin(fa),radius),mz)/2
 							dust.momy = FixedMul(FixedMul(cos(fa),radius),mz)/2
-							
+							dust.z = P_FloorzAtPos(dust.x + dust.momx, dust.y + dust.momy, dust.z, dust.height)
+							dust.flags = $ &~MF_NOCLIPHEIGHT
 						end
 						takis.inFakePain = false
 						takis.ticsinpain = 0
@@ -2510,6 +2597,7 @@ addHook("PlayerThink", function(p)
 				
 				if p.powers[pw_justlaunched]
 					takis.slopeairtime = true
+					me.slopelaunched = me.laststandingslope
 				end
 				
 				--coyote time
@@ -2517,6 +2605,7 @@ addHook("PlayerThink", function(p)
 				and (me.health)
 				and (takis.notCarried)
 				and not p.inkart
+				and (p.powers[pw_carry] == CR_NONE)
 					takis.coyote = $-1
 					if takis.jump == 1
 					and not (p.pflags & (PF_JUMPED|PF_JUMPSTASIS|PF_THOKKED))
@@ -2557,7 +2646,7 @@ addHook("PlayerThink", function(p)
 			DoTakisSquashAndStretch(p,me,takis)
 			if takis.beingcrushed
 				takis.spriteyscale = $/3
-				takis.spritexscale = $*3
+				takis.spritexscale = $*5/2
 				
 				--keep increasing this until it reaches
 				--2*TR, kill if then
@@ -2569,6 +2658,7 @@ addHook("PlayerThink", function(p)
 				if not takis.crushtime
 				and not (takis.transfo & TRANSFO_PANCAKE)
 					S_StartSound(me,sfx_tsplat)
+					S_StartSound(me,sfx_tsplt2)
 					S_StartSound(me,sfx_trnsfo)
 					takis.transfo = $|TRANSFO_PANCAKE
 					TakisAwardAchievement(p,ACHIEVEMENT_PANCAKE)
@@ -2666,8 +2756,12 @@ addHook("PlayerThink", function(p)
 				takis.afterimaging = false
 				
 				if not takis.deathfunny
-					if S_SoundPlaying(me,skins[TAKIS_SKIN].soundsid[SKSPLDET3])
-						S_StopSoundByID(me,skins[TAKIS_SKIN].soundsid[SKSPLDET3])
+				and not takis.dead
+				and not takis.noFancyDeaths
+					--This desynchs
+					--if S_SoundPlaying(me,skins[TAKIS_SKIN].soundsid[SKSPLDET3])
+						--S_StopSoundByID(me,skins[TAKIS_SKIN].soundsid[SKSPLDET3])
+					if P_RandomChance(FU/4)
 						me.frame = A
 						me.sprite2 = SPR2_TDED
 						TakisFancyExplode(me,
@@ -2683,20 +2777,20 @@ addHook("PlayerThink", function(p)
 						S_StartSound(me,sfx_tkapow)
 						DoQuake(p,me.scale*8,10,8*me.scale)
 						takis.altdisfx = 3
-						--i cant think of a better way to get this to synch 100%
-						COM_BufInsertText(p,"takis_deathsync "..TAKIS_ACHIEVEMENTINFO.luasig.." 3")
-					elseif S_SoundPlaying(me,skins[TAKIS_SKIN].soundsid[SKSPLDET4])
+					--elseif S_SoundPlaying(me,skins[TAKIS_SKIN].soundsid[SKSPLDET4])
+					elseif P_RandomChance(FU/4)
 						S_StopSoundByID(me,skins[TAKIS_SKIN].soundsid[SKSPLDET4])
 						me.frame = A
 						me.sprite2 = SPR2_FASS
 						S_StartSound(me,sfx_takoww)
 						takis.altdisfx = 4
-						COM_BufInsertText(p,"takis_deathsync "..TAKIS_ACHIEVEMENTINFO.luasig.." 4")
 					end
 				end
+				takis.dead = true
 				
 			elseif (p.playerstate == PST_REBORN
 			or p.playerstate == PST_LIVE)
+				takis.dead = false
 				takis.deadtimer = 0
 				takis.freezedeath = false
 				takis.deathanim = 0
@@ -2714,7 +2808,7 @@ addHook("PlayerThink", function(p)
 			
 			--handle combo stuff here
 			if takis.combo.time ~= 0
-				if TakisComboHelpers.shouldfreeze(p)
+				if TakisAbilityHelpers.shouldfreeze(p)
 					takis.combo.frozen = true
 					if ((p.exiting) and not (p.pflags & PF_FINISHED))
 						takis.combo.cashable = true
@@ -2816,11 +2910,13 @@ addHook("PlayerThink", function(p)
 					
 					if takis.combo.score ~= "dontdraw"
 						takis.HUD.flyingscore.num = takis.combo.score
-						takis.HUD.flyingscore.tics = $+2*TR
+						takis.HUD.flyingscore.tics = 2*TR
+						/*
 						local backx = 15*FU
 						local backy = takis.HUD.combo.basey
 						takis.HUD.flyingscore.x = backx+5*FU+takis.HUD.combo.patchx
 						takis.HUD.flyingscore.y = backy+7*FU
+						*/
 					end
 					
 					if not (p.pflags & PF_FINISHED)
@@ -2881,10 +2977,13 @@ addHook("PlayerThink", function(p)
 						
 						P_AddPlayerScore(p,5000)
 						takis.HUD.flyingscore.scorenum = $+5000
-						TakisAddBonus(p,"ucombo","\x82Ultimate Combo\x80",3*TR,5000)
+						TakisAddBonus(p,"ucombo","\x85".."CRACKED!\x80",3*TR,5000)
 						
 						hadbonus = true
 						TakisAwardAchievement(p,ACHIEVEMENT_COMBO)
+						
+						S_StartSound(nil,sfx_takcrk,p)
+						takis.HUD.cracked = 4*TR
 					end
 					
 					--i fell from the light, talk or should i fight
@@ -2912,8 +3011,8 @@ addHook("PlayerThink", function(p)
 							--		the cards directly
 							if not (takis.fakeexiting % tic)
 								
-								if takis.heartcards
-									takis.heartcards = $-1
+								if takis.eatencards ~= takis.heartcards
+									takis.eatencards = $+1
 									S_StartSound(nil,sfx_takhl2,p)
 									
 									P_AddPlayerScore(p,100)
@@ -2930,10 +3029,11 @@ addHook("PlayerThink", function(p)
 						end
 					--about to leave and still have cards left? cash them all in at once!
 					else
-						if takis.heartcards 
-							P_AddPlayerScore(p,100*takis.heartcards)
-							takis.HUD.flyingscore.scorenum = $+100*takis.heartcards
-							takis.heartcards = 0
+						if takis.eatencards ~= takis.heartcards
+							local amount = takis.heartcards - takis.eatencards
+							P_AddPlayerScore(p,100*amount)
+							takis.HUD.flyingscore.scorenum = $+100*amount
+							takis.eatencards = takis.heartcards
 						end
 						if takis.io.autosave
 							TakisSaveStuff(p)
@@ -2943,16 +3043,7 @@ addHook("PlayerThink", function(p)
 					--exiting and no pf_finished?
 					if TAKIS_NET.inbossmap
 					and (gametype == GT_COOP)
-					/*
-					or (TAKIS_NET.exitingcount == TAKIS_NET.playercount)
-						if (TAKIS_NET.exitingcount == TAKIS_NET.playercount)
-						and takis.finishwait == 0
-							takis.finishwait = TR
-						end
-					*/	
-						--if not takis.finishwait
-							p.pflags = $|PF_FINISHED
-						--end
+						p.pflags = $|PF_FINISHED
 					end
 				end
 				
@@ -2992,6 +3083,16 @@ addHook("PlayerThink", function(p)
 					end
 				end
 			else
+				if (takis.lastexiting > 0)
+				and (gamemap == takis.lastmap)
+				and (gametype == takis.lastgt)
+				and (takis.eatencards)
+					P_AddPlayerScore(p,-100*takis.eatencards)
+					TakisAddBonus(p,"remove","Nevermind LOL",TR*3,-100*takis.eatencards)
+					takis.eatencards = 0
+					P_RestoreMusic(p)
+				end
+				
 				takis.fakeexiting = 0
 				takis.yeahed = false
 				takis.setmusic = false
@@ -3028,38 +3129,6 @@ addHook("PlayerThink", function(p)
 				
 				if ranktonum[rank] ~= takis.lastrank
 				and not (p.pizzaface)
-					/*
-					local r = ranktonum[rank]
-					--we went up!
-					if r > takis.lastrank
-						if r == 6
-							MeSoundHalfVolume(sfx_rakupp,p)
-						elseif r == 5
-							MeSoundHalfVolume(sfx_rakups,p)
-						elseif r == 4
-							MeSoundHalfVolume(sfx_rakupa,p)
-						elseif r == 3
-							MeSoundHalfVolume(sfx_rakupb,p)
-						elseif r == 2
-							MeSoundHalfVolume(sfx_rakupc,p)
-						end
-					--down?
-					else
-						if r == 5
-							MeSoundHalfVolume(sfx_rakdns,p)
-						elseif r == 4
-							MeSoundHalfVolume(sfx_rakdna,p)
-						elseif r == 3
-							MeSoundHalfVolume(sfx_rakdnb,p)
-						elseif r == 2
-							MeSoundHalfVolume(sfx_rakdnc,p)
-						elseif r == 1
-							MeSoundHalfVolume(sfx_rakdnd,p)
-
-						end
-					end
-					*/
-					
 					takis.HUD.rank.grow = FU/3
 				end		
 			end
@@ -3081,6 +3150,11 @@ addHook("PlayerThink", function(p)
 				takis.otherskintime = 1
 			else
 				takis.otherskintime = $+1
+			end
+			
+			if (takis.screamface and takis.screamface.valid)
+				P_RemoveMobj(takis.screamface)
+				takis.screamface = nil
 			end
 			
 			if takis.deathfunny
@@ -3150,6 +3224,10 @@ addHook("PlayerThink", function(p)
 				continue
 			end
 		end
+		if (FangsHeist and FangsHeist.isMode() and FangsHeist.getPlayerPlacement)
+			takis.placement = FangsHeist.getPlayerPlacement(p)
+		end
+		
 		if takis.placement ~= takis.lastplacement
 		and takis.placement ~= 0
 		and takis.HUD.lives.useplacements
@@ -3163,12 +3241,12 @@ addHook("PlayerThink", function(p)
 			*/
 		end
 		
-		--holding FN, C3, C2 open menu
+		--hold FN, C3, C2 to open menu
 		if (takis.firenormal >= TR)
 		and (takis.c3 >= TR)
 		and (takis.c2 >= TR)
 		and not (takis.cosmenu.menuinaction)
-		and not modeattacking
+		and not (modeattacking or marathonmode)
 			TakisMenuOpenClose(p)
 		end
 		
@@ -3179,7 +3257,7 @@ addHook("PlayerThink", function(p)
 			
 			if p.dashpadtime == nil then p.dashpadtime = 0 end
 			p.dashpadtime = max($-1,0)
-				
+			
 			local dashpadflash = TR/3
 			if P_PlayerTouchingSectorSpecial(p,3,5)
 			and p.lastflashing == 0
@@ -3235,6 +3313,10 @@ addHook("PlayerThink", function(p)
 		takis.laststate = me.state
 		takis.lastrealscore = p.score
 		takis.lastafterimaging = takis.afterimaging
+		takis.lastangle = p.cmd.angleturn << 16
+		takis.lastaiming = p.aiming
+		me.laststandingslope = me.standingslope
+		
 		if CV_FindVar("cooplives").value == 3
 		and (netgame or multiplayer)
 			takis.lastlives = TAKIS_MISC.livescount
@@ -3244,11 +3326,15 @@ addHook("PlayerThink", function(p)
 end)
 
 --this is really stupid
-addHook("ThinkFrame", function ()
+
+addHook("ThinkFrame", function()
+
     for p in players.iterate() do
         if not (p and p.valid) then continue end
 		
 		local takis = p.takistable
+		
+		if not (takis) then continue end
 		
 		if p.spectator
 			takis.inwaterslide = 0
@@ -3257,6 +3343,8 @@ addHook("ThinkFrame", function ()
 			continue
 		end
 		
+		local me = p.mo
+		
 		--this really REALLY sucks
 		p.lastCR_FAN = p.powers[pw_carry] == CR_FAN
 		
@@ -3264,33 +3352,36 @@ addHook("ThinkFrame", function ()
 		if takis
 			takis.inwaterslide = p.pflags & PF_SLIDING
 		end
-		if not p.mo.health
+		if not me.health
 			takis.inwaterslide = 0
 		end
 		
 		if skins[p.skin].name == TAKIS_SKIN
-		and (p.mo and p.mo.valid and p.mo.health)
+		and (me and me.valid and me.health)
 			if takis.inwaterslide
 			and not takis.wasinwaterslide
 				S_StartSound(p.realmo,sfx_eeugh)
-				p.mo.state = S_PLAY_STUN
+				me.state = S_PLAY_STUN
 				takis.transfo = $ &~TRANSFO_BALL
 			end
 			
 			if not takis.inwaterslide
 			and takis.wasinwaterslide
-				p.mo.state = S_PLAY_ROLL
+			
+				me.state = S_PLAY_ROLL
 				p.pflags = $|PF_SPINNING
-				takis.transfo = $|TRANSFO_BALL
+				if not (takis.noability & NOABIL_TRANSFO)
+					takis.transfo = $|TRANSFO_BALL
+				end
 				P_MovePlayer(p)
-				S_StartAntonOw(p.mo)
+				S_StartAntonOw(me)
 			end
 			
 			if takis.transfo & TRANSFO_METAL
 				p.powers[pw_spacetime] = 0
 				p.powers[pw_underwater] = 0
 			end
-		
+			
 		end
 	end
 end)
@@ -3299,9 +3390,74 @@ local function otherwind(p,me,ang)
 	TakisDoWindLines(me,0,nil,ang)
 end
 
---thanks to Unmatched Bracket for this code!!!
---:iwantsummadat:
+local function TakisSPStuff(p,me,takis)
+	if not takis.isSinglePlayer then return end
+	
+	/*
+	if (SUBVERSION == 14)
+		local c2_f,c2_s = input.gameControlToKeyNum(GC_CUSTOM2)
+		local sh_f,sh_s = input.gameControlToKeyNum(GC_SHIELD)
+		
+		local samebutton = false
+		if (c2_f == sh_f
+		or c2_f == sh_s)
+		or (c2_s == sh_f
+		or c2_s == sh_s)
+			samebutton = true
+		end
+		
+		takis.usec2shield = samebutton
+	end
+	*/
+	
+	if TAKIS_MISC.docardbump
+		local bpm = TAKIS_BEATMS[string.lower(S_MusicName() or '')]
+		
+		if bpm == 0 or bpm == nil then return end
+		
+		if p.panim ~= PA_IDLE
+			local bump = FixedDiv(TAKIS_MISC.cardbump, 10*FU)/8
+			takis.spritexscale = $ + bump
+			takis.spriteyscale = $ - bump
+		else
+			local bump = FixedDiv(60*MUSICRATE, bpm)
+			local pos = TAKIS_MISC.musicpos or S_GetMusicPosition()
+			
+			local work = pos
+			work = $ % bump
+			
+			work = FixedDiv($*180, bump)
+			local ang = FixedAngle(work)
+			local bounce = sin(ang) - FU/2
+			
+			local hs = (bounce/16)
+			local vs = (bounce/16)
+			
+			takis.spritexscale = $ - hs
+			takis.spriteyscale = $ + vs
+		end
+	end
+	
+end
+
+addHook("MapChange",do
+	camerafreeze.tics = 0
+	camerafreeze.disp = nil
+end)
 addHook("PostThinkFrame", function()
+	if camerafreeze.tics ~= 0
+	and (camerafreeze.disp and camerafreeze.disp.valid)
+	and (displayplayer and displayplayer.valid)
+		if (camerafreeze.disp == displayplayer)
+			P_TeleportCameraMove(camera, camerafreeze.x, camerafreeze.y, camerafreeze.z)
+		end
+		
+		camerafreeze.tics = $-1
+		if camerafreeze.tics == 0
+			camerafreeze.disp = nil
+		end
+	end
+	
     for p in players.iterate() do
         if not (p and p.valid) then continue end
 		if not (p.realmo and p.realmo.valid) then continue end
@@ -3393,6 +3549,7 @@ addHook("PostThinkFrame", function()
 		end
 		
 		if dosquash
+			TakisSPStuff(p,me,takis)
 			if (me.skin ~= TAKIS_SKIN)
 			and p.playerstate == PST_DEAD
 				TakisDeathThinker(p,me,takis)
@@ -3402,6 +3559,8 @@ addHook("PostThinkFrame", function()
 			local funnymax = TR
 			if takis.deathfunny
 			and takis.deadtimer <= funnymax
+				me.translation = "Takis_Hitlag"
+				
 				if takis.inSaxaMM
 					if MM_N.gameover
 					and MM_N.end_ticker == 3*TR
@@ -3437,11 +3596,7 @@ addHook("PostThinkFrame", function()
 					if (me.skin ~= TAKIS_SKIN)
 						me.flags = $|MF_NOCLIPHEIGHT
 					end
-					if takis.inSaxaMM
-						P_InstaThrust(me,me.deathangle or me.angle,-8*FU)
-						P_MovePlayer(p)
-						P_SetObjectMomZ(me,6*FU)
-					else
+					if not takis.inSaxaMM
 						P_Thrust(me,
 							FixedAngle(
 								P_RandomRange(0,360)*FU
@@ -3467,15 +3622,11 @@ addHook("PostThinkFrame", function()
 					
 					me.state = S_PLAY_DEAD
 					me.frame = A
+					me.translation = nil
 					
 					if (p.inkart)
 					or (me.state == S_PLAY_TAKIS_KART)
-						local leftover = P_SpawnMobjFromMobj(me,0,0,me.height*2,MT_TAKIS_KART_LEFTOVER)
-						P_SetObjectMomZ(leftover,60*FU)
-						leftover.angle = me.angle
-						leftover.color = p.skincolor
-						leftover.destscale = me.scale*3/2
-						P_SetScale(leftover,leftover.destscale)
+						ExplodeKart(p,me,false)
 						me.momx,me.momy = 0,0
 					end
 				end
@@ -3529,12 +3680,18 @@ addHook("PostThinkFrame", function()
 					end
 				end
 				if takis.tiltangle ~= 0
-					takis.tiltrolladd = $+((takis.tiltangle - $)/1)
+					takis.tiltrolladd = $+(takis.tiltangle - $)
 					me.rollangle = $+(takis.tiltrolladd - $)
 				end
 			else
 				takis.tiltdo = false
 				takis.tiltfreeze = false
+				
+				if abs(takis.tiltrolladd) < ANG10/2
+				and AngleFixed(takis.tiltrolladd) ~= 0
+					takis.tiltrolladd = 0
+					me.rollangle = 0
+				end
 			end
 			takis.tiltvalue = 0
 		end
@@ -3549,10 +3706,77 @@ addHook("PostThinkFrame", function()
 				p.drawangle = me.angle+takis.nadoang
 			end
 			
+			if p.bumpertime
+				if p.powers[pw_carry] == CR_NIGHTSMODE
+					if p.bumpertime > takis.lastbumper
+						if takis.clutchnights <= (TR/2) - 2
+							S_StartSoundAtVolume(me,sfx_cltch5,220)
+						end
+						
+						/*
+						--this is backwards if you go backwards, but why would you be going backwards
+						local angle = TakisMomAngle(me)
+						local d1 = P_SpawnMobjFromMobj(me,
+							P_ReturnThrustX(nil,angle, -20*FU),
+							P_ReturnThrustY(nil,angle, -20*FU),
+							FixedDiv(me.height/2,FU),
+							MT_TAKIS_CLUTCHDUST
+						)
+						d1.state = S_TAKIS_CLUTCHDUST2
+						d1.angle = R_PointToAngle2(me.x, me.y, d1.x, d1.y)
+						d1.eflags = $^^MFE_VERTICALFLIP
+						
+						local d2 = P_SpawnMobjFromMobj(me,
+							P_ReturnThrustX(nil,angle, -20*FU),
+							P_ReturnThrustY(nil,angle, -20*FU),
+							FixedDiv(me.height/2,FU),
+							MT_TAKIS_CLUTCHDUST
+						)
+						d2.state = S_TAKIS_CLUTCHDUST2
+						d2.angle = d1.angle
+						*/
+					end
+					
+					if (me.state ~= S_PLAY_TAKIS_TORNADO)
+						me.state = S_PLAY_TAKIS_TORNADO
+					end
+					if not takis.clutchnights
+						/*
+						me.angle = p.angle_pos - ANG30*p.bumpertime
+						p.drawangle = me.angle
+						*/
+						--other way
+						if (p.flyangle > 90)
+						and (p.flyangle < 270)
+							me.rollangle = $ + ANGLE_90
+						else
+							me.rollangle = $ - ANGLE_90
+						end
+						if p.flyangle == 90
+							me.rollangle = 0
+						elseif p.flyangle == 270
+							me.rollangle = ANGLE_180
+						end
+					end
+				else
+					TakisResetHammerTime(p)
+					takis.dived,takis.thokked = false,false
+				end
+			end
+			takis.lastbumper = p.bumpertime
+			
 			if takis.nocontrol-3 > p.powers[pw_nocontrol]
 				takis.nocontrol = p.powers[pw_nocontrol]
 			end
 			if p.powers[pw_nocontrol] then takis.nocontrol = p.powers[pw_nocontrol] end
+			
+			--do we really need to spin anymore if the frames spin?
+			if (me.sprite2 == SPR2_NADO)
+				takis.nadotime = ($ + 1) % skins[p.skin].sprites[SPR2_NADO].numframes
+				me.frame = (($ &~FF_FRAMEMASK) + takis.nadotime)
+			else
+				takis.nadotime = 0
+			end
 			
 			if takis.freeze.tics
 				me.momx,me.momy,me.momz = 0,0,0
@@ -3594,7 +3818,7 @@ addHook("PostThinkFrame", function()
 			and me.state ~= S_PLAY_ROLL
 			and (takis.transfo & TRANSFO_BALL)
 			and me.health
-				me.state = S_PLAY_ROLL
+				me.state = (takis.accspeed >= 55*FU) and S_PLAY_TAKIS_RIPTIRE or S_PLAY_ROLL
 			end
 			
 			if (takis.afterimaging)
@@ -3751,7 +3975,7 @@ addHook("PostThinkFrame", function()
 							ghost.flags2 = $ &~MF2_DONTDRAW
 						end
 					end
-						
+					
 					p.powers[pw_underwater] = 0
 					p.powers[pw_spacetime] = 0
 				end
@@ -3765,7 +3989,7 @@ addHook("PostThinkFrame", function()
 				end
 				P_RemoveMobj(groundchecker)
 				
-			else
+			elseif (p.playerstate == PST_LIVE)
 				me.flags = $ &~(MF_NOCLIPTHING|MF_NOCLIP|MF_NOCLIPHEIGHT|MF_NOGRAVITY)
 			end
 			
@@ -3792,6 +4016,8 @@ addHook("PostThinkFrame", function()
 				P_RemoveMobj(thok)
 			end
 			
+			--thanks to Unmatched Bracket for this code!!!
+			--:iwantsummadat:
 			if takis.inwaterslide
 			and not (p.pflags & PF_JUMPED)
 			and not p.inkart
@@ -3846,7 +4072,7 @@ addHook("PostThinkFrame", function()
 			and not p.spectator
 			and not (takis.inPain or takis.inFakePain)
 			and not (takis.taunttime)
-			and (takis.isElevated and not takis.isSinglePlayer) --LOL
+			and ((takis.isElevated and not takis.isSinglePlayer) or (marathonmode or modeattacking)) --LOL
 			and not (takis.inNIGHTSMode and not p.nightsfreeroam)
 				takis.screaming = $+1
 			else
@@ -3859,13 +4085,20 @@ addHook("PostThinkFrame", function()
 				local face = takis.screamface
 				if (me.sprite2 ~= SPR2_ROLL
 				and me.sprite2 ~= SPR2_SPIN
-				and me.sprite2 ~= SPR2_SLID)
+				and me.sprite2 ~= SPR2_SLID
+				and me.sprite2 ~= SPR2_NADO
+				and me.sprite2 ~= SPR2_DEAD
+				and me.sprite2 ~= SPR2_FASS)
 					if (me.state == S_PLAY_STND)
 						me.tics = -1
 					end
 					
 					if not takis.in2D
-						p.drawangle = (p.cmd.angleturn << 16) - ANGLE_135
+						local facingang = p.cmd.angleturn << 16
+						if (takis.isSinglePlayer)
+							facingang = R_PointToAngle(me.x, me.y)
+						end
+						p.drawangle = (facingang) - ANGLE_135
 					end
 					
 					if not (face and face.valid)
@@ -3874,13 +4107,12 @@ addHook("PostThinkFrame", function()
 							MT_OVERLAY
 						)
 						face = takis.screamface
-						--TODO: make spr2 for models
 						face.skin = TAKIS_SKIN
 						face.state = S_PLAY_WAIT
-						face.tics = -1
 						face.sprite2 = SPR2_AHH_
 						face.tics,face.fuse = -1,-1
 						face.target = me
+						face.dontdrawforviewmobj = me
 					end
 					face.dispoffset = me.dispoffset + 1
 					face.destscale = me.scale
@@ -3907,6 +4139,16 @@ addHook("PostThinkFrame", function()
 					face.pitch,face.roll = me.pitch,me.roll
 					face.flags2 = ($ &~MF2_DONTDRAW)|(me.flags2 & MF2_DONTDRAW)
 					face.blendmode = me.blendmode
+					face.alpha = me.alpha
+					
+					if takis.in2D
+						face.mirrored = AngleFixed(p.drawangle) >= 90*FU and AngleFixed(p.drawangle) <= 270*FU
+						if face.mirrored
+							face.pitch,face.roll = -$1, -$2
+						end
+					else
+						face.mirrored = false
+					end
 				else
 					if (face and face.valid)
 						P_RemoveMobj(face)
@@ -3931,7 +4173,22 @@ addHook("PostThinkFrame", function()
 				S_StopSoundByID(me,sfx_taksc1)
 				S_StopSoundByID(me,sfx_taksc2)
 			end
-
+			
+			if P_IsObjectOnGround(me)
+				takis.fantime = 0
+				takis.fanning = 0
+			end
+			if (((p.powers[pw_carry] == CR_FAN)
+			or (me.tracer and me.tracer.valid and me.tracer.type == MT_FAN))
+			or takis.fanning)
+			--and not takis.onGround
+				me.state = S_PLAY_GLIDE
+				takis.fantime = $+1
+				takis.dived = false
+				
+				p.drawangle = me.angle + FixedAngle(FU*5 * takis.fantime)
+			end
+		
 		end
 		
 		
@@ -4003,6 +4260,7 @@ addHook("PlayerSpawn", function(p)
 		end
 		
 		if (mapheaderinfo[gamemap].takis_karttutorial)
+		and not liteBuild
 			if not TakisKart_Karters[p.realmo.skin]
 			or p.playerstate == PST_DEAD
 			or p.spectator
@@ -4019,6 +4277,7 @@ addHook("PlayerSpawn", function(p)
 			p.inkart = 2
 		end
 		
+	/*
 		if (maptol & TOL_NIGHTS)
 			p.jumpfactor = FixedMul(skins[TAKIS_SKIN].jumpfactor,6*FU/10)
 		else
@@ -4030,12 +4289,14 @@ addHook("PlayerSpawn", function(p)
 		if (p.jumpfactor < skins[p.skin].jumpfactor)
 			p.jumpfactor = skins[p.skin].jumpfactor
 		end
+	*/
 	
 	end
 	
 	if takis
 		local me = p.realmo
 		
+		takis.noFancyDeaths = (gametyperules & GTR_FRIENDLY) == 0
 		takis.freeze.tics = 0
 		takis.HUD.lives.useplacements = false
 		takis.pitanim = 0
@@ -4062,10 +4323,12 @@ addHook("PlayerSpawn", function(p)
 			TakisAwardAchievement(p,ACHIEVEMENT_SPIRIT)
 		end
 		
+		/*
 		if takis.gotemeralds ~= emeralds
 		and (gametyperules & GTR_FRIENDLY)
 			takis.emeraldcutscene = 3*TR
 		end
+		*/
 		
 		takis.lastemeralds = emeralds
 		takis.spiritlist = {}
@@ -4077,8 +4340,10 @@ addHook("PlayerSpawn", function(p)
 		takis.transfo = 0
 		p.jumpfactor = skins[p.skin].jumpfactor
 		
-		p.exiting = 0
 		takis.heartcards = TAKIS_MAX_HEARTCARDS
+		if not (p.exiting or p.pflags & PF_FINISHED)
+			takis.eatencards = 0
+		end
 		
 		takis.taunttime = 0
 		takis.tauntid = 0
@@ -4096,8 +4361,10 @@ addHook("PlayerSpawn", function(p)
 		takis.wentfast = 0
 		
 		if (takis.body and takis.body.valid)
-		and not G_RingSlingerGametype()
-			P_KillMobj(takis.body)
+			if not G_RingSlingerGametype()
+			or P_CheckDeathPitCollide(takis.body)
+				P_KillMobj(takis.body)
+			end
 		end
 		takis.body = 0
 		
@@ -4119,6 +4386,9 @@ addHook("PlayerSpawn", function(p)
 		
 		takis.fakeflashing = 0
 		takis.stasistic = 0
+		if (takis.isSinglePlayer)
+			p.powers[pw_flashing] = 0
+		end
 		
 		takis.timeshit = p.timeshit
 		
@@ -4140,7 +4410,8 @@ addHook("PlayerSpawn", function(p)
 			takis.combo.awardable = false
 			takis.combo.pacifist = true
 		end
-		
+	end
+	/*
 	else
 		if ultimatemode
 			p.takis = {
@@ -4148,6 +4419,7 @@ addHook("PlayerSpawn", function(p)
 			}
 		end
 	end
+	
 	if ultimatemode
 	and not (G_IsSpecialStage(gamemap) or maptol & TOL_NIGHTS)
 	and (skins[p.skin].name == TAKIS_SKIN)
@@ -4158,7 +4430,48 @@ addHook("PlayerSpawn", function(p)
 			0,MT_SHOTGUN_BOX
 		)
 	end
+	*/
+end)
 
+--prevent hh exploit
+addHook("MapLoad",do
+	if netgame or multiplayer then return end
+	if not (consoleplayer and consoleplayer.valid) then return end
+	
+	local p = consoleplayer
+	
+	if p.old_starpoststuff ~= nil
+	and not (CV_TAKIS.happytime.value)
+		for key,value in pairs(p.old_starpoststuff)
+			p["starpost"..key] = value
+			
+			local pos = {
+				x = p.old_starpoststuff.x << FRACBITS,
+				y = p.old_starpoststuff.y << FRACBITS,
+				z = p.old_starpoststuff.z << FRACBITS,
+				a = p.old_starpoststuff.angle,
+				s = p.old_starpoststuff.scale
+			}
+			if p.old_starpoststuff.num == 0
+				pos = {
+					x = p.takistable.pitbackup[1],
+					y = p.takistable.pitbackup[2],
+					z = p.takistable.pitbackup[3],
+					a = p.takistable.pitbackup[4],
+					s = p.mo.scale
+				}
+			end
+			
+			P_SetOrigin(p.mo,
+				pos.x,
+				pos.y,
+				pos.z
+			)
+			P_SetScale(p.mo, pos.s)
+			p.mo.angle = pos.a
+			p.drawangle = p.mo.angle
+		end
+	end
 end)
 
 addHook("PlayerCanDamage", function(p, mobj)
@@ -4185,9 +4498,17 @@ addHook("PlayerCanDamage", function(p, mobj)
 		or (takis.transfo & (TRANSFO_TORNADO|TRANSFO_METAL)
 		or p.powers[pw_invulnerability])
 		or (p.inkart)
+		or (p.pflags & PF_SPINNING)
 		
+			if CanFlingThing(p, mobj)
+			or (mobj.type == MT_TNTBARREL)
+				return true
+			end
+			
+			/*
 			if L_ZCollide(me,mobj)
 			and CanFlingThing(mobj)
+				--handle this when we DO collide with them...
 				SpawnEnemyGibs(me,mobj)
 				SpawnBam(mobj,true)
 				
@@ -4207,8 +4528,8 @@ addHook("PlayerCanDamage", function(p, mobj)
 					end
 				end
 				
-				return true
 			end
+			*/
 			
 		end
 	end
@@ -4244,84 +4565,36 @@ local function kartpain(me,inf)
 end
 
 --handle takis damage here
---freeroam damage is handled in the ShouldDamage
 --something here is resynching...
+--something here is lagging...
 addHook("MobjDamage", function(mo,inf,sor,dmg,dmgt)
-	if not (mo and mo.valid)
-		return
-	end
+	if not (mo and mo.valid) then return end
+	if mo.skin ~= TAKIS_SKIN then return end
 	
 	local p = mo.player 
 	local takis = p.takistable
 
-	if takis.inFakePain
-		return true
-	end
+	if p.deadtimer > 10 then return end
+	--if takis.inFakePain then return true; end
 	
 	if ((p.powers[pw_flashing])
 	and (p.powers[pw_carry] == CR_NIGHTSMODE))
 		return
 	end
 
-	if p.deadtimer > 10
-		return
-	end
-	
-	if mo.skin ~= TAKIS_SKIN
-		return
-	end
-	
 	if takis.pitanim then return end
 	--if takis.pittime then return end
 	if p.ptsr and p.ptsr.outofgame then return end
 	if (p.guard and p.guard == 1) then return end
 	
-	p.pflags = $ &~PF_SHIELDABILITY
+	p.pflags = $ &~(PF_THOKKED|PF_JUMPED|PF_SHIELDABILITY)
+	takis.thokked = false
+	takis.dived = false
+	takis.bashspin = 0
 	
 	--fireass
-	local extraheight = false
-	if not (takis.noability & NOABIL_TRANSFO)
-		if dmgt == DMG_FIRE
-		and (p.powers[pw_carry] ~= CR_NIGHTSMODE)
-			if not (p.powers[pw_shield] & SH_PROTECTFIRE)
-			and not (takis.transfo & TRANSFO_FIREASS)
-				S_StartSound(mo,sfx_fire)
-				S_StartSound(mo,sfx_trnsfo)
-				takis.transfo = $|TRANSFO_FIREASS
-				takis.fireasssmoke = TR/2
-				takis.fireasstime = TAKIS_MAX_TRANSFOTIME
-				extraheight = true
-				mo.state = S_PLAY_DEAD
-				mo.frame = A
-				mo.sprite2 = SPR2_FASS
-				TakisAwardAchievement(p,ACHIEVEMENT_FIREASS)
-			else
-				--return true
-			end
-		end
-
-		if dmgt == DMG_SPIKE
-		and (p.powers[pw_carry] ~= CR_NIGHTSMODE)
-			--if not (p.powers[pw_shield] & SH_PROTECTSPIKE)
-			if not (takis.transfo & TRANSFO_METAL)
-				S_StartSound(mo,sfx_spkdth)
-				S_StartSound(mo,sfx_trnsfo)
-				takis.transfo = $|TRANSFO_METAL
-				TakisAwardAchievement(p,ACHIEVEMENT_METALSIGMA)
-				takis.metaltime = TAKIS_MAX_TRANSFOTIME
-				P_PlayJingleMusic(p,"_metlc",0,true,JT_OTHER)
-				return true
-			else
-				return true
-			end
-		end
-
-		if dmgt == DMG_WATER
-		and (takis.transfo & TRANSFO_FIREASS)
-			takis.transfo = $ &~TRANSFO_FIREASS
-			return false
-		end
-	end
+	local extraheight,result = TakisAbilityHelpers.transformations(false,mo,inf,sor,dmg,dmgt)
+	if result == false then return result end
 	
 	if mo.health
 	or (takis.heartcards)
@@ -4344,155 +4617,132 @@ addHook("MobjDamage", function(mo,inf,sor,dmg,dmgt)
 		return
 	end
 	
-	--combo penalty
-	if (takis.shotgunned)
-		TakisGiveCombo(p,takis,false,false,true)
-	end
+	if takis.heartcards <= 0 then return end
 	
-	if takis.heartcards > 0
-		
-		TakisResetTauntStuff(p)
-		
-		if (p.takis_noabil ~= nil)
-			if (takis.heartcards ~= 1)
-				if (takis.timeshit == 0)
-					TakisTextBoxes:DisplayBox(p,TAKIS_TEXTBOXES["REDROOM"].timeshit)
-				end
-			else
-				S_StartSound(mo,sfx_cdfm46)
-				P_InstaThrust(mo,mo.angle,-5*mo.scale)
-				L_ZLaunch(mo,8*mo.scale)
-				mo.state = S_PLAY_ROLL
-				p.pflags = $ &~(PF_THOKKED|PF_JUMPED)
-				TakisTextBoxes:DisplayBox(p,TAKIS_TEXTBOXES["REDROOM"].kys,true)
-				takis.fakeflashing = flashingtics*2
-				return true
-			end
-			
-		end
-		
-		SpawnEnemyGibs(inf or mo,mo,nil,nil,false)
-		TakisResetHammerTime(p)
-		
-		if (inf and inf.valid)
-		and inf.flags & MF_MISSILE
-			dmg = $*2
-		end
-		
-		local damage = max(1,min(TAKIS_MAX_HEARTCARDS,dmg))
-		if extraheight
-			damage = 0
-		end
-		
-		--DUDE WTFFFFFF
-		if extraheight == false
-			--DIE
-			if takis.heartcards == 1
-			or (takis.heartcards - damage <= 0)
-			and (damage > 0)
-			--??? above checks SHOULD fail, but they dont?????
-			and not extraheight
-				/*
-				mo.health = 0
-				p.playerstate = PST_DEAD
-				mo.state = S_PLAY_DEAD
-				*/
-				
-				/*
-				if mo.health
-					print("ASDSADS")
-					P_KillMobj(mo,inf,sor,dmgt)
-				end
-				*/
-				
-				for i = sfx_antow1,sfx_antow7
-					S_StopSoundByID(mo,i)
-				end
-				
-				if (gametyperules &
-				(GTR_POINTLIMIT|GTR_RINGSLINGER|GTR_HURTMESSAGES)
-				or G_RingSlingerGametype())
-				and (sor and sor.valid and sor.player)
-					P_AddPlayerScore(sor.player,100)
-				end
-				P_KillMobj(mo,inf,sor,dmgt)
-				
-				--lose EVERYTHING
-				spillrings(p,true)
-				
-				return true
-			end
-		end
-		TakisHurtMsg(p,inf,sor,dmgt)
-		
-		P_DoPlayerPain(p,sor,inf)
-		--p.powers[pw_flashing] = TR
-		takis.ticsforpain = TR
-		S_StartSound(mo,sfx_shldls)
-		
-		if (p.powers[pw_shield] == SH_NONE)
-			if damage > 0
-				TakisHealPlayer(p,mo,takis,3,damage)
-				spillrings(p)
+	TakisResetTauntStuff(p)
+	
+	if (p.takis_noabil ~= nil)
+		if (takis.heartcards ~= 1)
+			if (takis.timeshit == 0)
+				TakisTextBoxes:DisplayBox(p,TAKIS_TEXTBOXES["REDROOM"].timeshit)
 			end
 		else
-			if damage > 0
-				P_RemoveShield(p)
-			end
-		end
-		
-		if damage > 0
-			p.timeshit = $+1
-			if (p.gotflag)
-				P_PlayerFlagBurst(p,false)
-			end
-			takis.timeshit = $+1
-			takis.totalshit = $+1
-			
-			if takis.totalshit % 5 == 0
-				takis.HUD.timeshit = 5*TR+9
-			end
-			
-			if takis.totalshit >= 100 then TakisAwardAchievement(p,ACHIEVEMENT_OFFICER) end
-			
-			if takis.combo.time
-				takis.combo.penalty = $+1
-				takis.HUD.combo.penaltyshake = TR/2
-			end
-			
-		end
-		
-		if p.inkart
-		--and (takis.heartcards > 1)
-			kartpain(mo,inf,sor)
+			S_StartSound(mo,sfx_cdfm46)
+			P_InstaThrust(mo,mo.angle,-5*mo.scale)
+			L_ZLaunch(mo,8*FU)
+			mo.state = S_PLAY_ROLL
+			p.pflags = $ &~(PF_THOKKED|PF_JUMPED)
+			TakisTextBoxes:DisplayBox(p,TAKIS_TEXTBOXES["REDROOM"].kys,true)
+			takis.fakeflashing = flashingtics*2
 			return true
 		end
-		
-		if inf
-		and inf.valid
-			local ang = R_PointToAngle2(mo.x,mo.y, inf.x, inf.y)
-			local infspeed = FixedHypot(FixedHypot(inf.momx,inf.momy),inf.momz)/3
-			P_InstaThrust(mo,ang,-GetPainThrust(mo,inf,sor))
-			P_Thrust(mo,R_PointToAngle2(0,0,inf.momx,inf.momy),infspeed)
-		end
-		L_ZLaunch(mo,(extraheight) and 17*mo.scale or 8*mo.scale)
-		if not extraheight
-			mo.state = S_PLAY_PAIN
-		end
-		
-		takis.inFakePain = true
-		p.pflags = $ &~(PF_THOKKED|PF_JUMPED)
-		takis.thokked = false
-		takis.dived = false
-		if (dmgt == DMG_ELECTRIC)
-			S_StartSound(mo,sfx_buzz2)
-			mo.state = S_PLAY_DEAD
-			takis.transfo = $|TRANSFO_ELEC
-			takis.electime = TR*3/2
-			L_ZLaunch(mo,4*mo.scale)
+	end
+	
+	SpawnEnemyGibs(inf or mo,mo,nil,nil,false)
+	TakisResetHammerTime(p)
+	
+	if (inf and inf.valid)
+	and inf.flags & MF_MISSILE
+		dmg = $*2
+	end
+	
+	local damage = max(1,min(TAKIS_MAX_HEARTCARDS,dmg))
+	if extraheight
+		damage = 0
+	end
+	
+	--DIE
+	if (takis.heartcards == 1
+	and (takis.heartcards - damage <= 0))
+	and (damage ~= 0)
+		for i = sfx_antow1,sfx_antow7
+			S_StopSoundByID(mo,i)
 		end
 		
-		--award points to source
+		if (gametyperules &
+		(GTR_POINTLIMIT|GTR_RINGSLINGER|GTR_HURTMESSAGES)
+		or G_RingSlingerGametype())
+		and (sor and sor.valid and sor.player)
+			P_AddPlayerScore(sor.player,100)
+		end
+		P_KillMobj(mo,inf,sor,dmgt)
+		
+		--lose EVERYTHING
+		spillrings(p,true)
+		
+		return true
+	end
+	TakisHurtMsg(p,inf,sor,dmgt)
+	
+	P_DoPlayerPain(p,sor,inf)
+	--p.powers[pw_flashing] = TR
+	takis.ticsforpain = TR
+	S_StartSound(mo,sfx_shldls)
+	
+	if (p.powers[pw_shield] == SH_NONE)
+		if damage > 0
+			TakisHealPlayer(p,mo,takis,3,damage)
+			spillrings(p)
+		end
+	else
+		if damage > 0
+			P_RemoveShield(p)
+		end
+	end
+	
+	if damage > 0
+		p.timeshit = $+1
+		if (p.gotflag)
+			P_PlayerFlagBurst(p,false)
+		end
+		takis.timeshit = $+1
+		takis.totalshit = $+1
+		
+		if takis.totalshit % 5 == 0
+			takis.HUD.timeshit = 5*TR+9
+		end
+		
+		if takis.totalshit >= 100 then TakisAwardAchievement(p,ACHIEVEMENT_OFFICER) end
+		
+		if takis.combo.time
+			takis.combo.penalty = $+1
+			takis.HUD.combo.penaltyshake = TR/2
+		end
+	end
+	
+	if p.inkart
+		kartpain(mo,inf,sor)
+		return true
+	end
+	
+	if inf
+	and inf.valid
+		local ang = R_PointToAngle2(mo.x,mo.y, inf.x, inf.y)
+		local infspeed = FixedHypot(FixedHypot(inf.momx,inf.momy),inf.momz)/3
+		P_InstaThrust(mo,ang,-GetPainThrust(mo,inf,sor))
+		P_Thrust(mo,R_PointToAngle2(0,0,inf.momx,inf.momy),infspeed)
+	end
+	L_ZLaunch(mo,(extraheight) and 15*FU or 8*FU)
+	if not extraheight
+		mo.state = S_PLAY_PAIN
+	end
+	
+	takis.inFakePain = true
+	if (dmgt == DMG_ELECTRIC)
+		S_StartSound(mo,sfx_buzz2)
+		mo.state = S_PLAY_DEAD
+		takis.transfo = $|TRANSFO_ELEC
+		takis.electime = TR*3/2
+		L_ZLaunch(mo,4*FU)
+	end
+	if (dmgt == DMG_SPIKE)
+		S_StartSound(mo,sfx_spkdth)
+		mo.state = S_PLAY_DEAD
+		mo.sprite2 = SPR2_FASS
+	end
+	
+	--award points to source
+	if not (CBW_Battle and CBW_Battle.BattleGametype())
 		if (sor and sor.valid
 		and sor.player and sor.player.valid)
 			if (gametyperules &
@@ -4501,11 +4751,9 @@ addHook("MobjDamage", function(mo,inf,sor,dmg,dmgt)
 				P_AddPlayerScore(sor.player,50)
 			end
 		end
-		
-		return true
-	
 	end
 	
+	return true
 end,MT_PLAYER)
 
 addHook("MobjDamage", function(tar,inf,src)
@@ -4526,191 +4774,140 @@ addHook("MobjDamage", function(tar,inf,src)
 	end
 end,MT_PLAYER)
 
---enemy knockback
-local function stopmom(takis,me,ang)
-	if takis.accspeed < (takis.in2D and (6*(40*FU)/5)*3/4 or (6*(40*FU)/5))
-		if (me.player.powers[pw_invulnerability] == 0)
-		and not (me.player.pflags & PF_SPINNING)
-		and not (HAPPY_HOUR.othergt
-		and HAPPY_HOUR.happyhour)
-			me.momx,me.momy = 0,0
-			me.state = S_PLAY_TAKIS_KILLBASH
-			TakisResetHammerTime(me.player)
-			L_ZLaunch(me,6*me.scale)
-			P_Thrust(me,ang,-6*me.scale)
-			takis.ropeletgo = 8
-		end
-	else
-		--S_StartSound(me,sfx_takcat)
-		P_Thrust(me,TakisMomAngle(me),13*me.scale)
-		
-		for i = 0,9
-			TakisDoWindLines(me)
-		end
-		
-		if not (me.player.pflags & PF_SPINNING or me.player.inkart)
-			takis.bashspin = TR/2
-		end
-	end
-	
-	
-	/*
-	takis.hitlag.tics = TR/4
-	takis.hitlag.speed = takis.accspeed
-	takis.hitlag.momz = me.momz*takis.gravflip
-	takis.hitlag.angle = me.player.drawangle
-	takis.hitlag.frame = me.frame
-	takis.hitlag.sprite2 = me.sprite2
-	takis.hitlag.pflags = me.player.pflags
-	*/
-end
-
 local function clutchhurt(t,tm)
 	local p = t.player
 	local takis = p.takistable
 	local me = p.mo
 	
-	if CanPlayerHurtPlayer(p,tm.player)
-		local ang = R_PointToAngle2(t.x,t.y, tm.x,tm.y)
-		stopmom(takis,me,ang)
-		
-		TakisAddHurtMsg(tm.player,p,HURTMSG_CLUTCH)
-		P_DamageMobj(tm,t,t,2)
-		
-		SpawnEnemyGibs(t,tm)
-		SpawnBam(tm,{me.momx,me.momy})
+	local ang = R_PointToAngle2(t.x,t.y, tm.x,tm.y)
+	generic_slingshot(p,me,takis)
+	
+	TakisAddHurtMsg(tm.player,p,HURTMSG_CLUTCH)
+	P_DamageMobj(tm,t,t,2)
+	
+	SpawnEnemyGibs(t,tm)
+	SpawnBam(tm,{me.momx,me.momy})
 
-		S_StartSound(tm,sfx_smack)
-		
-		ang = R_PointToAngle2(tm.x,tm.y, t.x,t.y)
-		if tm.health
-			P_Thrust(tm,ang,-6*me.scale)
-			P_MovePlayer(tm.player)
-		end
+	S_StartSound(tm,sfx_smack)
+	
+	ang = R_PointToAngle2(tm.x,tm.y, t.x,t.y)
+	if tm.health
+		P_Thrust(tm,ang,-6*me.scale)
+		P_MovePlayer(tm.player)
 	end
 end
 
 local function knockbacklolll(t,tm)
-	if not (t and t.valid)
-		return
-	end
-	
-	if not (tm and tm.valid)
-		return
-	end
-	
-	if not L_ZCollide(t,tm)
-		return
-	end
+	if not (t and t.valid) then return end
+	if not (tm and tm.valid) then return end
+	if not L_ZCollide(t,tm) then return end
 	
 	local p = t.player
 	local takis = p.takistable
 	local me = p.mo
 	
 	--BUT.....
-	if t.skin ~= TAKIS_SKIN
-		return
-	end
-
-	if tm.parent == t
-		return false
-	end
-	
-	local takis = t.player.takistable
+	if t.skin ~= TAKIS_SKIN then return end
+	if not takis.afterimaging then return end
+	if tm.parent == t then return false; end
 	
 	--is this a player we're running into?
 	if tm.type == MT_PLAYER
-		if t.skin == TAKIS_SKIN
-			if (takis.accspeed < 60*FU)
-			
-				--are we both afterimaging?
-				if ((takis.afterimaging) and (tm.player.takistable.afterimaging))
-					
-					--heartcard priority
-					if takis.heartcards > tm.player.takistable.heartcards
-						clutchhurt(t,tm)
-					
-					--port priority
-					--melee reference !!
-					elseif #p < #tm.player
-						clutchhurt(t,tm)
-					end
-				elseif (takis.afterimaging)
+		local otherp = tm.player
+		local othertakis = otherp.takistable
+		
+		if not CanPlayerHurtPlayer(p,otherp) then return end
+		
+		if (takis.accspeed < 60*FU)
+			--are we both afterimaging?
+			if (takis.afterimaging and othertakis.afterimaging)
+				
+				--heartcard priority
+				if takis.heartcards > othertakis.heartcards
+					clutchhurt(t,tm)
+				
+				--port priority
+				--melee reference !!
+				elseif #p < #otherp
 					clutchhurt(t,tm)
 				end
-			
-			--going fast turns the other person into mush
-			else
-				--this strangly still kills momentum,,,
-				--ehh whatever
-				
-				--are we both afterimaging?
-				if ((takis.afterimaging) and (tm.player.takistable.afterimaging))
-					
-					--we have to be going faster than the other guy
-					if takis.accspeed > tm.player.takistable.accspeed
-					and CanPlayerHurtPlayer(p,tm.player)
-						SpawnEnemyGibs(t,tm)
-						SpawnBam(tm,true)
-						
-						S_StartSound(t,sfx_bsnipe)
-						S_StartSound(tm,sfx_buzz3)
-						S_StartSound(tm,sfx_bsnipe)
-						local ki = P_SpawnMobjFromMobj(tm,0,0,0,MT_TAKIS_BROLYKI)
-						ki.tracer = tm
-						ki.color = tm.color
-						ki.scalemul = FU/2
-						tm.takis_ultradeath = true
-						
-						TakisAddHurtMsg(tm.player,p,HURTMSG_CLUTCH)
-						P_DamageMobj(tm,t,t,1,DMG_INSTAKILL)
-						
-						LaunchTargetFromInflictor(1,t,tm,63*t.scale,takis.accspeed/5)
-						P_MovePlayer(tm.player)
-						return true
-					end
-				
-				elseif (takis.afterimaging)
-					if CanPlayerHurtPlayer(p,tm.player)
-						
-						SpawnEnemyGibs(t,tm)
-						SpawnBam(tm,true)
-						
-						S_StartSound(t,sfx_bsnipe)
-						S_StartSound(tm,sfx_buzz3)
-						S_StartSound(tm,sfx_bsnipe)
-						local ki = P_SpawnMobjFromMobj(tm,0,0,0,MT_TAKIS_BROLYKI)
-						ki.tracer = tm
-						ki.color = tm.color
-						ki.scalemul = FU/2
-						tm.takis_ultradeath = true
-						
-						TakisAddHurtMsg(tm.player,p,HURTMSG_CLUTCH)
-						P_DamageMobj(tm,t,t,1,DMG_INSTAKILL)
-						
-						LaunchTargetFromInflictor(1,t,tm,63*t.scale,takis.accspeed/5)
-						P_MovePlayer(tm.player)
-						return true
-					end
-				end
-				
+			elseif (takis.afterimaging)
+				clutchhurt(t,tm)
 			end
+		
+		--going fast turns the other person into mush
+		else
+			--this strangly still kills momentum,,,
+			--ehh whatever
+			
+			--are we both afterimaging?
+			if (takis.afterimaging and othertakis.afterimaging)
+				
+				--we have to be going faster than the other guy
+				if takis.accspeed > othertakis.accspeed
+					SpawnEnemyGibs(t,tm)
+					SpawnBam(tm,true)
+					
+					S_StartSound(t,sfx_bsnipe)
+					S_StartSound(tm,sfx_buzz3)
+					S_StartSound(tm,sfx_bsnipe)
+					if not liteBuild
+						local ki = P_SpawnMobjFromMobj(tm,0,0,0,MT_TAKIS_BROLYKI)
+						ki.tracer = tm
+						ki.color = tm.color
+						ki.scalemul = FU/2
+					end
+					tm.takis_ultradeath = true
+					
+					TakisAddHurtMsg(tm.player,p,HURTMSG_CLUTCH)
+					P_DamageMobj(tm,t,t,1,DMG_INSTAKILL)
+					
+					LaunchTargetFromInflictor(1,t,tm,63*t.scale,takis.accspeed/5)
+					P_MovePlayer(tm.player)
+					return true
+				end
+			
+			elseif (takis.afterimaging)
+				
+				SpawnEnemyGibs(t,tm)
+				SpawnBam(tm,true)
+				
+				S_StartSound(t,sfx_bsnipe)
+				S_StartSound(tm,sfx_buzz3)
+				S_StartSound(tm,sfx_bsnipe)
+				if not liteBuild
+					local ki = P_SpawnMobjFromMobj(tm,0,0,0,MT_TAKIS_BROLYKI)
+					ki.tracer = tm
+					ki.color = tm.color
+					ki.scalemul = FU/2
+				end
+				tm.takis_ultradeath = true
+				
+				TakisAddHurtMsg(tm.player,p,HURTMSG_CLUTCH)
+				P_DamageMobj(tm,t,t,1,DMG_INSTAKILL)
+				
+				LaunchTargetFromInflictor(1,t,tm,63*t.scale,takis.accspeed/5)
+				P_MovePlayer(tm.player)
+				return true
+			end
+			
 		end
 		return
 	end
 	
 	if tm.dontclutchintome ~= nil then return end
 	
-	if CanFlingThing(tm,MF_ENEMY|MF_BOSS|MF_SHOOTABLE)
-		if takis.afterimaging
+	-- الحد الأقصى لعدد الخواتم
+	if CanFlingThing(p, tm,MF_ENEMY|MF_BOSS|MF_SHOOTABLE)
+		if (takis.afterimaging
 		or p.pflags & PF_SPINNING
-		or p.inkart
+		or p.inkart)
 			local ang = R_PointToAngle2(t.x,t.y, tm.x,tm.y)
-			stopmom(takis,me,ang)
+			local clutchspin = generic_slingshot(p,me,takis, ang)
 			
-			if takis.accspeed >= 45*FU
-				local diff = takis.accspeed - 45*FU
-				DoQuake(p,diff/2, 20 + (diff/FU/2))
+			if clutchspin
+				local diff = max(takis.accspeed - 45*FU,FU)
+				DoQuake(p,min(diff/2, 3*TR), 20 + (diff/FU/2))
 			end
 			S_StartSound(tm,sfx_smack)
 			S_StartSound(me,sfx_sdmkil)
@@ -4723,13 +4920,25 @@ local function knockbacklolll(t,tm)
 			end
 			if (takis.transfo & TRANSFO_BALL)
 				S_StartSound(me,sfx_bowl)
+				takis.ballhits = $ + 1
+				
+				if (takis.ballhits == 10)
+					TakisAwardAchievement(p, ACHIEVEMENT_STRIKE)
+				end
 			end
-			if (ragdoll and ragdoll.valid)
-			and (takis.accspeed >= (6*(40*FU)/5)
+			
+			if (clutchspin
 			--always "fling" them if you have guaranteed invuln!
 			--actually... lets handle this elsewhere
 			or (takis.transfo & TRANSFO_METAL or p.powers[pw_invulnerability]))
-				S_StartSound(ragdoll,sfx_takcat)
+				if (ragdoll and ragdoll.valid)
+					S_StartSound(ragdoll,sfx_takcat)
+					--dont collide with anyone, we want the most speed
+					--outta this
+					ragdoll.takis_colatwait = TR/2
+				end
+				--youll need to know when youve hit a slingshot
+				S_StartSound(me,sfx_takcat,p)
 			end
 			
 		end
@@ -4757,6 +4966,8 @@ addHook("ShouldDamage", function(mo,inf,sor,dmg,dmgt)
 	end
 	*/
 	
+	if (p.pflags & PF_GODMODE) then return end
+	
 	if takis.pitanim 
 		return false
 	end
@@ -4776,6 +4987,7 @@ addHook("ShouldDamage", function(mo,inf,sor,dmg,dmgt)
 	end
 	
 	--freeroam damage
+	--let 2.2.14 handle it now
 	if p.nightsfreeroam
 	and p.powers[pw_carry] != CR_NIGHTSMODE
 	and not p.powers[pw_flashing]
@@ -4784,100 +4996,11 @@ addHook("ShouldDamage", function(mo,inf,sor,dmg,dmgt)
 			return
 		end
 		
-		--fireass
-		local extraheight = false
-		if dmgt == DMG_FIRE
-		and (p.powers[pw_carry] ~= CR_NIGHTSMODE)
-			if not (p.powers[pw_shield] & SH_PROTECTFIRE)
-			and not (takis.transfo & TRANSFO_FIREASS)
-				S_StartSound(mo,sfx_trnsfo)
-				takis.transfo = $|TRANSFO_FIREASS
-				takis.fireasssmoke = TR/2
-				takis.fireasstime = TAKIS_MAX_TRANSFOTIME
-				extraheight = true
-				TakisAwardAchievement(p,ACHIEVEMENT_FIREASS)
-			else
-				takis.fireasstime = $+3
-				if takis.fireasstime > TAKIS_MAX_TRANSFOTIME
-					takis.fireasstime = TAKIS_MAX_TRANSFOTIME
-				end
-				return false
-			end
+		if (SUBVERSION == 13)
+			CONS_Printf(p,"\x83TAKIS:\x80 Freeroam damage will be properly handled in 2.2.14")
 		end
 		
-		if dmgt == DMG_SPIKE
-		and (p.powers[pw_carry] ~= CR_NIGHTSMODE)
-			--if not (p.powers[pw_shield] & SH_PROTECTSPIKE)
-			if not (takis.transfo & TRANSFO_METAL)
-				S_StartSound(mo,sfx_spkdth)
-				S_StartSound(mo,sfx_trnsfo)
-				takis.transfo = $|TRANSFO_METAL
-				TakisAwardAchievement(p,ACHIEVEMENT_METALSIGMA)
-				takis.metaltime = TAKIS_MAX_TRANSFOTIME
-				P_PlayJingleMusic(p,"_metlc",0,true,JT_OTHER)
-				return true
-			else
-				return true
-			end
-		end
-	
-		if not extraheight
-			S_StartSound(mo,sfx_nghurt)
-			if p.nightstime > TICRATE*5
-				p.nightstime = $-TICRATE*5
-			else
-				p.nightstime = 0
-			end
-		end
-		
-		S_StartSound(mo,sfx_smack)
-		DoQuake(p,30*FU*(max(1,p.timeshit*2/3)),15)
-		if not p.inkart
-			S_StartAntonOw(mo)
-		end
-		
-		SpawnEnemyGibs(inf or mo,mo,nil,nil,false)
-
-		TakisResetHammerTime(p)
-
-		P_DoPlayerPain(p,sor,inf)
-		takis.ticsforpain = TR
-
-		S_StartSound(mo,sfx_shldls)
-		if (dmgt == DMG_SPIKE)
-			S_StartSound(mo,sfx_spkdth)
-		end
-		
-		p.timeshit = $+1
-		takis.timeshit = $+1
-		takis.totalshit = $+1
-		
-		if takis.totalshit >= 100 then TakisAwardAchievement(p,ACHIEVEMENT_OFFICER) end
-		if inf
-		and inf.valid
-			local ang = R_PointToAngle2(mo.x,mo.y, inf.x, inf.y)
-			P_InstaThrust(mo,ang,GetPainThrust(mo,inf,sor))
-		end
-		L_ZLaunch(mo,(extraheight) and 17*mo.scale or 8*mo.scale)
-		if not extraheight
-			mo.state = S_PLAY_PAIN
-		else
-			mo.state = S_PLAY_DEAD
-		end
-		
-		takis.inFakePain = true
-		p.pflags = $ &~(PF_THOKKED|PF_JUMPED)
-		takis.thokked = false
-		takis.dived = false
-		if (dmgt == DMG_ELECTRIC)
-			S_StartSound(mo,sfx_buzz2)
-			mo.state = S_PLAY_DEAD
-			takis.transfo = $|TRANSFO_ELEC
-			takis.electime = TR*3/2
-			L_ZLaunch(mo,4*mo.scale)
-		end
-		
-		return
+		return true
 	end
 	
 	--quit camping, crawla!
@@ -4886,42 +5009,9 @@ addHook("ShouldDamage", function(mo,inf,sor,dmg,dmgt)
 	end
 	
 	--allow players to get fireass even with fire shields
-	if not (takis.noability & NOABIL_TRANSFO)
-		if dmgt == DMG_FIRE
-		and (p.powers[pw_shield] & SH_PROTECTFIRE
-		or (inf and inf.valid and inf.type == MT_FIREBALL))
-			if not (takis.transfo & TRANSFO_FIREASS)
-				S_StartSound(mo,sfx_trnsfo)
-				takis.transfo = $|TRANSFO_FIREASS
-				takis.fireasssmoke = TR/2
-				takis.fireasstime = TAKIS_MAX_TRANSFOTIME
-				TakisAwardAchievement(p,ACHIEVEMENT_FIREASS)
-			else
-				if (inf and inf.valid and inf.type == MT_FIREBALL)
-					takis.fireasstime = TAKIS_MAX_TRANSFOTIME
-				else
-					takis.fireasstime = $+3
-				end
-				if takis.fireasstime > TAKIS_MAX_TRANSFOTIME
-					takis.fireasstime = TAKIS_MAX_TRANSFOTIME
-				end
-			end
-		end
-		--same here
-		if dmgt == DMG_SPIKE
-			if not (takis.transfo & TRANSFO_METAL)
-				S_StartSound(mo,sfx_spkdth)
-				S_StartSound(mo,sfx_trnsfo)
-				takis.transfo = $|TRANSFO_METAL
-				P_PlayJingleMusic(p,"_metlc",0,true,JT_OTHER)
-				TakisAwardAchievement(p,ACHIEVEMENT_METALSIGMA)
-				takis.metaltime = TAKIS_MAX_TRANSFOTIME
-				return false
-			else
-				return false
-			end
-		end
-	end
+	--fireass
+	local extraheight,result = TakisAbilityHelpers.transformations(true,mo,inf,sor,dmg,dmgt)
+	if result == true then return not result end
 	
 	if not (dmgt & DMG_DEATHMASK)
 	and (takis.transfo & TRANSFO_METAL)
@@ -4932,13 +5022,15 @@ addHook("ShouldDamage", function(mo,inf,sor,dmg,dmgt)
 			P_Thrust(mo,angle,-10*inf.scale)
 			
 			S_StartSound(mo,sfx_takmtd)
-			local insta = P_SpawnMobjFromMobj(mo,0,0,0,MT_OVERLAY)
-			insta.target = mo
-			insta.state = S_TAKIS_INSTASHEILD
-			insta.fuse = 10
-			insta.tics = 10
-			insta.color = SKINCOLOR_SAPPHIRE
-			insta.colorized = true
+			local effect = P_SpawnMobjFromMobj(mo,
+				P_ReturnThrustX(nil, angle, 15*FU),
+				P_ReturnThrustY(nil, angle, 15*FU),
+				FixedDiv((inf.z - (mo.z + mo.height/2)), mo.scale),
+				MT_THOK
+			)
+			effect.state = S_COINSPARKLE1
+			effect.colorized = true
+			effect.color = SKINCOLOR_JET
 		end
 		if dmgt == DMG_ELECTRIC
 			local rad = mo.radius/FRACUNIT
@@ -5006,6 +5098,8 @@ addHook("ShouldDamage", function(mo,inf,sor,dmg,dmgt)
 		if takis.inBattle
 		or circuitmap
 		or takis.inSaxaMM
+		or ultimatemode
+		or (G_RingSlingerGametype())
 			forcedeath = true
 		end
 		
@@ -5036,6 +5130,11 @@ addHook("ShouldDamage", function(mo,inf,sor,dmg,dmgt)
 				P_RestoreMusic(p)
 			end
 			
+			camerafreeze.x = camera.x
+			camerafreeze.y = camera.y
+			camerafreeze.z = camera.z
+			camerafreeze.disp = p
+			camerafreeze.tics = 2*TR
 			return false
 		else
 			return true
@@ -5078,6 +5177,7 @@ addHook("ShouldDamage", function(mo,inf,sor,dmg,dmgt)
 		*/
 		
 	elseif dmgt == DMG_CRUSHED
+		if (takis.noability & NOABIL_TRANSFO) then return end
 		if takis.timescrushed < TR
 			if not takis.beingcrushed
 			and takis.timescrushed < 2
@@ -5114,6 +5214,9 @@ addHook("PlayerHeight",function(p)
 		local takis = p.takistable
 		
 		if me.skin == TAKIS_SKIN
+			if me.sprite2 == SPR2_RIPT
+				return 32*me.scale
+			end
 			if me.sprite2 == SPR2_TDD3
 				return 15*me.scale
 			end
@@ -5126,8 +5229,9 @@ addHook("PlayerHeight",function(p)
 				
 				return FixedMul(high,FixedDiv(me.spriteyscale,FU))
 			end
-			if (takis.transfo & TRANSFO_TORNADO)
-			and not (takis.nadocrash)
+			if ((takis.transfo & TRANSFO_TORNADO)
+			and not (takis.nadocrash))
+			or (me.state == S_PLAY_GLIDE)
 				return P_GetPlayerSpinHeight(p)
 			end
 		end
@@ -5172,10 +5276,10 @@ addHook("PlayerCanEnterSpinGaps",function(p)
 end)
 
 local function givecardpieces(mo, _, source)
-
-	if not (source and source.valid)
-		return
-	end
+	if not (source and source.valid) then return end
+	if not (mo and mo.valid) then return end
+	--???
+	if (mo.flags & (MF_ENEMY|MF_BOSS)) then return end
 	
 	if source
 	and source.player
@@ -5184,7 +5288,7 @@ local function givecardpieces(mo, _, source)
 		if source.skin == TAKIS_SKIN
 			if source.player.takistable.combo.time
 			and mo.takis_givecombotime
-				TakisGiveCombo(source.player,source.player.takistable,false)
+				TakisGiveCombo(source.player, source.player.takistable, false)
 			end
 			
 			local givescore = true
@@ -5195,6 +5299,7 @@ local function givecardpieces(mo, _, source)
 			if (HAPPY_HOUR.othergt) then givescore = false end
 			
 			if mo.takis_ringtype
+				--Something has gone horribly wrong
 				if mo.flags & MF_ENEMY
 					print("\x83TAKIS: \x82WARNING\x80: givecardpieces(): Attempted to make non-ring mobj a ring patch!!! ("..source.player.name..")")
 					print(string.format("\x83".."DEBUG:\x80 type: %d SPR_: %s",mo.type,sprnames[mo.sprite] or "nil"))
@@ -5233,17 +5338,16 @@ local function hurtbytakis(mo,inf,sor,_,dmgt)
 	if not (mo and mo.valid) then return end
 	
 	if (not mo.health
-	and CanFlingThing(mo,MF_ENEMY))
+	and CanFlingThing(nil, mo,MF_ENEMY))
 	and (sor and sor.skin == TAKIS_SKIN)
 	and not ultimatemode
-		if CanFlingThing(mo,MF_ENEMY)
-			if P_RandomChance(FU/4)
-			and (TAKIS_NET.cards)
-			and (gametyperules & GTR_FRIENDLY)
-				local card = P_SpawnMobjFromMobj(mo,0,0,mo.height*P_MobjFlip(mo),MT_TAKIS_HEARTCARD)
-				L_ZLaunch(card,10*mo.scale)
-				mo.heartcard = card
-			end
+	and not liteBuild
+		if P_RandomChance(FU/4)
+		and (TAKIS_NET.cards)
+		and (gametyperules & GTR_FRIENDLY)
+			local card = P_SpawnMobjFromMobj(mo,0,0,mo.height*P_MobjFlip(mo),MT_TAKIS_HEARTCARD)
+			L_ZLaunch(card,10*mo.scale)
+			mo.heartcard = card
 		end
 	end
 	
@@ -5251,7 +5355,7 @@ local function hurtbytakis(mo,inf,sor,_,dmgt)
 	or not sor.valid
 		--did something die outta nowhere?
 		if not mo.health
-		and CanFlingThing(mo)
+		and CanFlingThing(nil, mo)
 			for p2 in players.iterate
 				if not (p2 and p2.valid) then continue end
 				if p2.quittime then continue end
@@ -5262,9 +5366,9 @@ local function hurtbytakis(mo,inf,sor,_,dmgt)
 				
 				--forgot radius
 				if not P_CheckSight(mo,p2.mo) then continue end
-				local dx = p2.mo.x-mo.x
-				local dy = p2.mo.y-mo.y
-				local dz = p2.mo.z-mo.z
+				local dx = p2.mo.x - mo.x
+				local dy = p2.mo.y - mo.y
+				local dz = p2.mo.z - mo.z
 				local dist = TAKIS_TAUNT_DIST*5
 				
 				if FixedHypot(FixedHypot(dx,dy),dz) > dist
@@ -5288,7 +5392,7 @@ local function hurtbytakis(mo,inf,sor,_,dmgt)
 		and (bleader and bleader.valid)
 		and (bleader.mo and bleader.mo.valid)
 		and (bleader.mo.skin == TAKIS_SKIN)
-		and (CanFlingThing(mo,MF_ENEMY|MF_BOSS)
+		and (CanFlingThing(sor.player, mo,MF_ENEMY|MF_BOSS)
 		or (SPIKE_LIST[mo.type] == true)
 		or (mo.type == MT_PLAYER)
 		and (not mo.ragdoll))
@@ -5312,14 +5416,14 @@ local function hurtbytakis(mo,inf,sor,_,dmgt)
 		return
 	end
 	
-	if CanFlingThing(mo,MF_MONITOR)
+	if CanFlingThing(sor.player, mo,MF_MONITOR)
 		TakisGiveCombo(sor.player,sor.player.takistable,true)
 		sor.player.takistable.HUD.statusface.happyfacetic = 3*TR/2
 	end
 	
 	if sor.player
 	and sor.player.takistable
-		if CanFlingThing(mo)
+		if CanFlingThing(sor.player, mo)
 		and (dmgt ~= DMG_NUKE)
 			if (inf and inf.valid and inf.player and inf.player.valid)
 			and (inf.player.takistable.dived
@@ -5336,7 +5440,7 @@ local function hurtbytakis(mo,inf,sor,_,dmgt)
 			*/
 		end
 		
-		if CanFlingThing(mo,MF_ENEMY|MF_BOSS)
+		if CanFlingThing(sor.player, mo,MF_ENEMY|MF_BOSS)
 		or (SPIKE_LIST[mo.type] == true)
 		or (mo.type == MT_PLAYER)
 		and (not mo.ragdoll)
@@ -5420,6 +5524,7 @@ addHook("MobjDeath", function(mo,i,s,dmgt)
 	local p = mo.player
 	local takis = p.takistable
 	
+	--regen in match
 	if (s and s.valid)
 	and (s.skin == TAKIS_SKIN)
 	and (s.player and s.player.valid)
@@ -5437,9 +5542,11 @@ addHook("MobjDeath", function(mo,i,s,dmgt)
 		end
 		if takis.deathfunny
 		and not (mo.takis_ultradeath)
-			local ki = P_SpawnMobjFromMobj(mo,0,0,0,MT_TAKIS_BROLYKI)
-			ki.tracer = mo
-			ki.color = mo.color
+			if not liteBuild
+				local ki = P_SpawnMobjFromMobj(mo,0,0,0,MT_TAKIS_BROLYKI)
+				ki.tracer = mo
+				ki.color = mo.color
+			end
 			S_StopSound(mo)
 			S_StartSound(mo,sfx_buzz3)
 			takis.altdisfx = 0
@@ -5454,12 +5561,14 @@ addHook("MobjDeath", function(mo,i,s,dmgt)
 	end
 	
 	--award points to source
-	if (sor and sor.valid
-	and sor.player and sor.player.valid)
-		if (gametyperules &
-		(GTR_POINTLIMIT|GTR_RINGSLINGER|GTR_HURTMESSAGES)
-		or G_RingSlingerGametype())
-			P_AddPlayerScore(sor.player,100)
+	if not (CBW_Battle and CBW_Battle.BattleGametype())
+		if (sor and sor.valid
+		and sor.player and sor.player.valid)
+			if (gametyperules &
+			(GTR_POINTLIMIT|GTR_RINGSLINGER|GTR_HURTMESSAGES)
+			or G_RingSlingerGametype())
+				P_AddPlayerScore(sor.player,100)
+			end
 		end
 	end
 	
@@ -5471,8 +5580,12 @@ addHook("MobjDeath", function(mo,i,s,dmgt)
 	mo.rollangle = 0
 	
 	TakisResetHammerTime(p)
+	TakisResetTauntStuff(p)
 	
 	if (takis.heartcards > 0)
+		takis.HUD.heartcards.oldhp = takis.heartcards
+		takis.HUD.heartcards.spintic = 4*2
+		takis.HUD.heartcards.removespin = true
 		takis.HUD.heartcards.shake = $+TAKIS_HEARTCARDS_SHAKETIME
 	end
 	takis.heartcards = 0
@@ -5499,12 +5612,15 @@ addHook("MobjDeath", function(mo,i,s,dmgt)
 	end
 	
 	if not (dmgt &~DMG_DEATHMASK)
-		takis.deathfunny = P_RandomChance(FU/2)
+		takis.deathfunny = P_RandomChance(FU/4)
 		if takis.inSaxaMM
+		/*
+		--do nothing
 		and not MM:canGameEnd()
 			P_InstaThrust(mo,mo.deathangle or mo.angle,-8*FU)
 			P_MovePlayer(p)
 			P_SetObjectMomZ(mo,6*FU)
+		*/
 		elseif not takis.deathfunny
 			local angle = p.drawangle
 			local speed = -4*mo.scale
@@ -5523,19 +5639,24 @@ addHook("MobjDeath", function(mo,i,s,dmgt)
 			if not MM:canGameEnd()
 				takis.deathfunny = false
 			end
+			/*
 			P_InstaThrust(mo,mo.deathangle or mo.angle,-8*FU)
 			P_MovePlayer(p)
 			P_SetObjectMomZ(mo,6*FU)
+			*/
 		end
 	end
 	if takis.deathfunny
 	and not (mo.takis_ultradeath)
-		local ki = P_SpawnMobjFromMobj(mo,0,0,0,MT_TAKIS_BROLYKI)
-		ki.tracer = mo
-		ki.color = mo.color
-		S_StopSound(mo)
 		S_StartSound(mo,sfx_buzz3)
 		takis.altdisfx = 0
+		S_StopSound(mo)
+		
+		if not liteBuild
+			local ki = P_SpawnMobjFromMobj(mo,0,0,0,MT_TAKIS_BROLYKI)
+			ki.tracer = mo
+			ki.color = mo.color
+		end
 		if p.inkart
 			mo.state = S_PLAY_TAKIS_KART
 			mo.frame = (TakisKart_KarterData[mo.skin].legacyframes and TakisKart_Framesets.legacy.pain or TakisKart_Framesets.norm.pain)
@@ -5543,6 +5664,7 @@ addHook("MobjDeath", function(mo,i,s,dmgt)
 		end
 	end
 	
+	/*
 	if takis.inSaxaMM
 		S_StartSound(mo,sfx_smack)
 		SpawnBam(mo,true)
@@ -5550,6 +5672,7 @@ addHook("MobjDeath", function(mo,i,s,dmgt)
 		
 		SpawnEnemyGibs(inf or mo,mo,nil,nil,false)
 	end
+	*/
 	
 	for i = sfx_antow1,sfx_antow7
 		S_StopSoundByID(mo,i)
@@ -5558,6 +5681,11 @@ addHook("MobjDeath", function(mo,i,s,dmgt)
 	
 	if TAKIS_TUTORIALSTAGE
 		p.lives = $+1
+	end
+	
+	if (takis.isSinglePlayer)
+		p.score = max($ - 45000,0)
+		TakisAddBonus(p,"deathpenalty",nil,3*TR,-45000,"\x85")
 	end
 	
 end,MT_PLAYER)
@@ -5585,6 +5713,14 @@ addHook("AbilitySpecial", function(p)
 	S_StopSoundByID(me,skins[TAKIS_SKIN].soundsid[SKSJUMP])
 	takis.thokked = true
 	takis.hammerblastjumped = 0
+	if (takis.transfo & TRANSFO_BALL)
+		S_StopSoundByID(me,sfx_trnsfo)
+		S_StopSoundByID(me,sfx_takst5)
+		S_StartSound(me,sfx_shgnk)
+		p.pflags = $ &~PF_SPINNING
+		takis.transfo = $ &~TRANSFO_BALL
+		p.thrustfactor = skins[TAKIS_SKIN].thrustfactor
+	end
 	
 	local jfactor = min(FixedDiv(p.jumpfactor,skins[TAKIS_SKIN].jumpfactor),FU)
 	L_ZLaunch(p.mo,FixedMul(15*FU,jfactor))
@@ -5638,7 +5774,7 @@ addHook("AbilitySpecial", function(p)
 
 		--wind ring
 		local ring = P_SpawnMobjFromMobj(me,
-			0,0,-5*me.scale*takis.gravflip,MT_THOK --MT_WINDRINGLOL
+			0,0,-5*FU,MT_THOK --MT_WINDRINGLOL
 		)
 		if (ring and ring.valid)
 			ring.renderflags = RF_FLOORSPRITE
@@ -5652,6 +5788,12 @@ addHook("AbilitySpecial", function(p)
 			ring.colorized = true
 			ring.color = SKINCOLOR_WHITE
 			ring.state = S_SOAPYWINDRINGLOL
+			
+			if takis.gravflip == -1
+				P_SetOrigin(ring, ring.x,ring.y,
+					ring.z + me.height
+				)
+			end
 		end
 	
 		S_StartSoundAtVolume(me,sfx_takdjm,4*255/5)
@@ -5721,6 +5863,9 @@ addHook("JumpSpecial", function(p)
 			)
 			dust.momx = FixedMul(sin(fa),me.radius)/2
 			dust.momy = FixedMul(cos(fa),me.radius)/2
+			dust.z = P_FloorzAtPos(dust.x + dust.momx, dust.y + dust.momy, dust.z, dust.height)
+			dust.flags = $ &~MF_NOCLIPHEIGHT
+			
 		end
 		
 		p.jp = 1
@@ -5748,303 +5893,340 @@ end)
 --takis moved into a thing
 --this should be used as the main movecollide hook from now on
 addHook("MobjMoveCollide",function(tm,t)
-	if not (tm.player or ((t) and (t.valid)))
-		return
-	end
-	
-	--erm, again?
-	if not (t and t.valid)
-		return
-	end
-	
-	if (tm.skin ~= TAKIS_SKIN)
-		return
-	end
+	if not (tm and tm.valid) then return end
+	if not (t and t.valid) then return end
+	if not (tm.player and tm.player.valid) then return end
+	if (tm.skin ~= TAKIS_SKIN) then return end
 	
 	local p = tm.player
 	local takis = p.takistable
 	
-	if not (L_ZCollide(tm,t))
-		return
+	if not L_ZCollide(tm,t) then return end
+	if not takis then return end
+	
+	if not t.dontclutchintome
+		local result = knockbacklolll(tm,t)
+		if result ~= nil then return result end
+		
+		if not (t and t.valid) then return end
 	end
 	
-	if takis
-		
-		if not t.dontclutchintome
-			knockbacklolll(tm,t)
-		end
-		
-		if not (t and t.valid)
-			return
-		end
-		--destroy these stupid doors
-		if ((t.type == MT_SALOONDOOR) or (t.type == MT_SALOONDOORCENTER))
-			if ((t.valid) and (t.health) and not (t.flags & MF_NOCLIP))
-			and ((takis.afterimaging or takis.transfo & (TRANSFO_BALL|TRANSFO_METAL))
-			or p.powers[pw_invulnerability])
-			and (gametyperules & GTR_FRIENDLY)
-				S_StartSound(t,sfx_wbreak)
-				S_StartSound(t,sfx_s3k59)
-				
-				SpawnEnemyGibs(tm,t,nil,true)
-				
-				SpawnBam(t,true)
-				
-				if (t.type == MT_SALOONDOOR)
-					t.flags = $|MF_NOCLIP
-					TakisGiveCombo(p,takis,true)
-					P_KillMobj(t, tm, tm)
-				--waht !??
-				elseif (t.type == MT_SALOONDOORCENTER)
-					t.flags = $|MF_NOCLIP
-				end
-				
-				return false
-			end
-		elseif (t.type == MT_STEAM)
-		and L_ZCollide(t,tm)
-		and p.inkart
-		and (tm.tracer and tm.tracer.valid)
-			P_SetObjectMomZ(tm.tracer, 35*FU, false)
-			tm.tracer.sprung = true
-		--springs keep our momentum!
-		--only horizontal springs
-		elseif (t.flags & MF_SPRING)
-		and L_ZCollide(t,tm)
-			local twod = (tm.flags2 & MF2_TWOD or twodlevel)
-			if p.inkart
-			and (tm.tracer and tm.tracer.valid)
-				local car = tm.tracer
-				P_DoSpring(t,car)
-				P_DoSpring(t,tm)
-				--?
-				if (takis.inWater)
-					car.momz = FixedDiv($,FU*3/5)
-				end
-				if (mobjinfo[t.type].damage ~= 0)
-				and (mobjinfo[t.type].reactiontime == 0)
-					car.angle = t.angle
-					tm.angle = t.angle
-					p.drawangle = t.angle
-					car.tiregrease = 2*TR
-				end
-				car.sprung = true
-				return
-			end
-			if ((mobjinfo[t.type].mass == 0) and (mobjinfo[t.type].damage ~= 0))
-			and not twod
-				
-				TakisResetHammerTime(p)
-				P_DoSpring(t,tm)
-				
-				--P_InstaThrust(tm,t.angle,takis.prevspeed+mobjinfo[t.type].damage)
-				tm.angle,p.drawangle = t.angle,t.angle
-				tm.eflags = $|MFE_SPRUNG
-				takis.fakesprung = true
-				p.homing = 0
-				
-				--S_StartSound(t,mobjinfo[t.type].painsound)
-				--t.state = mobjinfo[t.type].raisestate
-				
-				if (t.info.painchance == 3)
-					if (t.flags2 & MF2_AMBUSH)
-					and not (takis.transfo & TRANSFO_BALL)
-					and (tm.health)
-						S_StartSound(tm,sfx_trnsfo)
-						tm.state = S_PLAY_ROLL
-						p.pflags = $|PF_SPINNING
-						takis.transfo = $|TRANSFO_BALL
-						TakisAwardAchievement(p,ACHIEVEMENT_BOWLINGBALL)
-					end
-					
-					/*
-					takis.nadocount = 3
-					if not (takis.transfo & TRANSFO_TORNADO)
-						takis.transfo = $|TRANSFO_TORNADO
-					end
-					if not (TakisReadAchievements(p) & ACHIEVEMENT_TORNADO)
-						takis.nadotuttic = 5*TR
-					end
-					
-					TakisAwardAchievement(p,ACHIEVEMENT_TORNADO)
-					*/
-				end
-				
-			end
-		--people bowling
-		elseif (t.type == MT_PLAYER)
-		and ((t.player) and (t.player.valid))
-		and (p.pflags & PF_SPINNING)
-		and L_ZCollide(t,tm)
-		and not (t.player.inkart or p.inkart)
-			if CanPlayerHurtPlayer(p,t.player)
-				if not (takis.transfo & TRANSFO_BALL)
-					TakisAddHurtMsg(t.player,p,HURTMSG_SLIDE)
-				else
-					TakisAddHurtMsg(t.player,p,HURTMSG_BALL)
-				end
-				P_DamageMobj(t,tm,tm,1)
-				
-				LaunchTargetFromInflictor(1,t,tm,63*tm.scale,takis.accspeed/5)
-				P_Thrust(tm,p.drawangle,5*tm.scale)
-				L_ZLaunch(t,P_RandomRange(5,15)*tm.scale,true)
-				
-				SpawnEnemyGibs(t,tm)
-				SpawnBam(tm,true)
-				
-				if p.inkart
-					P_KillMobj(t,tm,tm,DMG_INSTAKILL)
-					tm.player.takistable.saveddmgt = DMG_INSTAKILL
-					tm.player.takistable.deathfunny = true
-				end
-				S_StartSound(t,sfx_bowl)
-				S_StartSound(tm,sfx_smack)
-			end
-		--spike stuff
-		elseif (SPIKE_LIST[t.type] == true)
-			--we mightve ran into a spike thing
-			if t.health
-			and ((p.powers[pw_strong] & STR_SPIKE) 
-			or (takis.afterimaging)
-			or (takis.transfo & (TRANSFO_TORNADO|TRANSFO_BALL)))
-				P_KillMobj(t,tm,tm)
-				if takis.transfo & TRANSFO_BALL
-					local sfx = P_SpawnGhostMobj(tm)
-					sfx.flags2 = $|MF2_DONTDRAW
-					sfx.tics,sfx.fuse = 3*TR,3*TR
-					S_StartSound(sfx,sfx_bowl)
-				end
-				return false
-			end
-		--fling solids
-		elseif CanFlingSolid(t,tm)
-		and (takis.afterimaging 
-		or p.powers[pw_invulnerability] 
-		or takis.isSuper 
-		or takis.transfo & (TRANSFO_BALL|TRANSFO_METAL))
-			if not (t and t.valid) then return end
-			local j1,j2 = t,tm
-			local tm = j1
-			local t = j2
+	if (t.type == MT_FAN)
+	and not p.inkart
+		takis.fanning = 8
+	end
+	
+	--destroy these stupid doors
+	if (t.type == MT_SALOONDOOR or t.type == MT_SALOONDOORCENTER)
+		if ((t.valid) and (t.health) and not (t.flags & MF_NOCLIP))
+		and ((takis.afterimaging or takis.transfo & (TRANSFO_BALL|TRANSFO_METAL))
+		or p.powers[pw_invulnerability])
+		and (gametyperules & GTR_FRIENDLY)
+			S_StartSound(t,sfx_wbreak)
+			S_StartSound(t,sfx_s3k59)
 			
-			/*
-			TakisFancyExplode(tm,
-				tm.x, tm.y, tm.z,
-				P_RandomRange(60,64)*tm.scale,
-				32,
-				MT_TAKIS_EXPLODE,
-				15,20
-			)
-			for i = 0, 34
-				A_BossScream(tm,1,MT_SONIC3KBOSSEXPLODE)
+			SpawnEnemyGibs(tm,t,nil,true)
+			
+			SpawnBam(t,true)
+			
+			generic_slingshot(p,tm,takis, R_PointToAngle2(tm.x,tm.y, t.x,t.y))
+			
+			if (t.type == MT_SALOONDOOR)
+				t.flags = $|MF_NOCLIP
+				TakisGiveCombo(p,takis,true)
+				P_KillMobj(t, tm, tm)
+			--waht !??
+			elseif (t.type == MT_SALOONDOORCENTER)
+				t.flags = $|MF_NOCLIP
 			end
-			*/
-			
-			local sfx = P_SpawnGhostMobj(tm)
-			sfx.flags2 = $|MF2_DONTDRAW
-			sfx.tics = 3*TR
-			sfx.fuse = 3*TR
-			S_StartSound(sfx,sfx_tkapow)
-			
-			local fling = P_SpawnMobjFromMobj(tm,0,0,0,MT_TAKIS_FLINGSOLID)
-			local ang = R_PointToAngle2(tm.x,tm.y, t.x,t.y)
-			fling.angle = ang
-			fling.radius = tm.radius
-			fling.height = tm.height
-			fling.state = tm.state
-			fling.spritexoffset,fling.spriteyoffset = tm.spritexoffset,tm.spriteyoffset
-			fling.spritexscale,fling.spriteyscale = tm.spritexscale,tm.spriteyscale
-			fling.fuse = 3*TR
-			fling.color = tm.color
-			L_ZLaunch(fling,
-				P_RandomRange(15,20)*tm.scale+P_RandomFixed()
-			)
-			P_Thrust(fling,
-				ang,
-				-FixedMul(takis.accspeed,tm.scale)*2
-			)
-			if (fling.renderflags & RF_PAPERSPRITE)
-			or (fling.frame & FF_PAPERSPRITE)
-				fling.angle = $+ANGLE_90
-			end
-			
-			local b1,b2 = SpawnBam(tm,true)
-			local scale = max(FixedDiv(fling.height,t.height)/5,0)
-			b1.scale,b2.scale = $1 + scale,$2 + scale
-			
-			local rad = 600*tm.scale
-			for p2 in players.iterate
-				
-				local m2 = p2.realmo
-				
-				if not m2 or not m2.valid
-					continue
-				end
-				
-				if (FixedHypot(m2.x-tm.x,m2.y-tm.y) <= rad)
-					DoQuake(p,
-						FixedMul(
-							20*FU, FixedDiv( rad-FixedHypot(m2.x-tm.x,m2.y-tm.y),rad )
-						),
-						10
-					)
-				end
-			end
-			S_StartSound(fling,sfx_crumbl)
-			S_StartSound(fling,sfx_cdpcm9)
-			
-			if (multiplayer)
-				--thok does our bidding for us
-				local thok = P_SpawnMobjFromMobj(tm,0,0,0,MT_THOK)
-				thok.camefromsolid = true
-				thok.respawntime = CV_FindVar("respawnitemtime").value * TICRATE
-				thok.solid = {
-					type = tm.type,
-					state = tm.state,
-					pos = {tm.x,tm.y,tm.z},
-					flags = tm.flags,
-					flags2 = tm.flags2,
-					angle = tm.angle,
-					scale = tm.scale,
-					color = tm.color
-				}
-			end
-			
-			P_RemoveMobj(tm)
-			TakisGiveCombo(p,takis,true)
 			
 			return false
-		--kart stuff
-		--run people over!
-		elseif (t.type == MT_PLAYER)
-		and ((t.player) and (t.player.valid))
-		and (p.inkart)
-		and L_ZCollide(t,tm)
-		and (takis.accspeed >= 10*FU)
-		and not t.player.inkart
-			if CanPlayerHurtPlayer(p,t.player)
-				P_DamageMobj(t,tm,tm,100)
-				LaunchTargetFromInflictor(1,t,tm,63*tm.scale,takis.accspeed/5)
-				P_Thrust(tm,p.drawangle,50*tm.scale)
-				L_ZLaunch(t,P_RandomRange(5,15)*tm.scale,true)
-				P_MovePlayer(t.player)
-				TakisKart_ChangeLicense(p,"ranover",1)
+		end
+	end
+	
+	/*
+	if (t.flags & (MF_SOLID|MF_PUSHABLE) == (MF_SOLID|MF_PUSHABLE))
+	and (takis.afterimaging)
+		P_SetObjectMomZ(t, 3*FU, true)
+		P_Thrust(t, tm.angle, 30*tm.scale)
+		
+		stopmom(takis,tm, tm.angle, true)
+	end
+	*/
+	
+	--spike stuff
+	if (SPIKE_LIST[t.type] == true)
+		--we mightve ran into a spike thing
+		if t.health
+		and ((p.powers[pw_strong] & STR_SPIKE) 
+		or (takis.afterimaging)
+		or (takis.transfo & (TRANSFO_TORNADO|TRANSFO_BALL)))
+			P_KillMobj(t,tm,tm)
+			if takis.transfo & TRANSFO_BALL
+				local sfx = P_SpawnGhostMobj(tm)
+				sfx.flags2 = $|MF2_DONTDRAW
+				sfx.tics,sfx.fuse = 3*TR,3*TR
+				S_StartSound(sfx,sfx_bowl)
+				takis.ballhits = $ + 1
 				
-				SpawnEnemyGibs(t,tm)
-				SpawnBam(tm,true)
-				
-				S_StartSound(t,sfx_tsplat)
-				S_StartSound(tm,sfx_smack)
+				if (takis.ballhits == 10)
+					TakisAwardAchievement(p, ACHIEVEMENT_STRIKE)
+				end
 			end
-		elseif (t.type == MT_TAKIS_KART_HELPER)
+			return false
+		end
+	end
+	
+	--fling solids
+	if CanFlingSolid(t,tm)
+	and (takis.afterimaging 
+	or p.powers[pw_invulnerability] 
+	or takis.isSuper 
+	or takis.transfo & (TRANSFO_BALL|TRANSFO_METAL))
+		if not (t and t.valid) then return end
+		
+		--stop being shitty
+		/*
+		local j1,j2 = t,tm
+		local tm = j1
+		local t = j2
+		*/
+		
+		/*
+		TakisFancyExplode(tm,
+			tm.x, tm.y, tm.z,
+			P_RandomRange(60,64)*tm.scale,
+			32,
+			MT_TAKIS_EXPLODE,
+			15,20
+		)
+		for i = 0, 34
+			A_BossScream(tm,1,MT_SONIC3KBOSSEXPLODE)
+		end
+		*/
+		
+		/*
+		local sfx = P_SpawnGhostMobj(t)
+		sfx.flags2 = $|MF2_DONTDRAW
+		sfx.tics = 3*TR
+		sfx.fuse = 3*TR
+		S_StartSound(sfx,sfx_tkapow)
+		*/
+		
+		local fling = P_SpawnMobjFromMobj(t,0,0,0,MT_TAKIS_FLINGSOLID)
+		local ang = R_PointToAngle2(t.x,t.y, tm.x,tm.y)
+		fling.angle = ang
+		fling.radius = t.radius
+		fling.height = t.height
+		fling.state = t.state
+		fling.spritexoffset,fling.spriteyoffset = t.spritexoffset,t.spriteyoffset
+		fling.spritexscale,fling.spriteyscale = t.spritexscale,t.spriteyscale
+		fling.fuse = 3*TR
+		fling.color = t.color
+		fling.tracer = tm
+		L_ZLaunch(fling,
+			P_RandomRange(15,20)*t.scale+P_RandomFixed()
+		)
+		P_Thrust(fling,
+			ang,
+			-FixedMul(takis.accspeed,t.scale)*2
+		)
+		if (fling.renderflags & RF_PAPERSPRITE)
+		or (fling.frame & FF_PAPERSPRITE)
+			fling.angle = $+ANGLE_90
+		end
+		
+		local b1,b2 = SpawnBam(t,true)
+		local scale = max(FixedDiv(fling.height,tm.height)/5,0)
+		b1.scale,b2.scale = $1 + scale,$2 + scale
+		
+		local rad = 600*t.scale
+		for p2 in players.iterate
+			
+			local m2 = p2.realmo
+			
+			if not m2 or not m2.valid
+				continue
+			end
+			
+			local dist = FixedHypot(m2.x - t.x, m2.y - t.y)
+			if (dist <= rad)
+				DoQuake(p,
+					FixedMul(
+						20*FU, FixedDiv( rad - dist,rad )
+					),
+					10
+				)
+			end
+		end
+		S_StartSound(fling,sfx_crumbl)
+		S_StartSound(fling,sfx_cdpcm9)
+		
+		if (multiplayer)
+			--thok does our bidding for us
+			local thok = P_SpawnMobjFromMobj(t,0,0,0,MT_THOK)
+			thok.camefromsolid = true
+			thok.respawntime = CV_FindVar("respawnitemtime").value * TICRATE
+			thok.solid = {
+				type = t.type,
+				state = t.state,
+				pos = {t.x,t.y,t.z},
+				flags = t.flags,
+				flags2 = t.flags2,
+				angle = t.angle,
+				scale = t.scale,
+				color = t.color
+			}
+		end
+		
+		P_RemoveMobj(t)
+		TakisGiveCombo(p,takis,true)
+		
+		local slingshot = generic_slingshot(p,tm,takis)
+		if not slingshot
+			fling.momx,fling.momy = $1*3/4, $2*3/4
+		end
+		
+		return false
+	end
+	
+	--kart stuff (SHOULD all be handled in kart.lua now)
+	if p.inkart
+		if (t.type == MT_TAKIS_KART_HELPER)
 		and (tm.tracer == t)
 			return false
+		end
+	end
+	
+	/*
+	if (t.type == MT_STEAM)
+	and p.inkart
+	and (tm.tracer and tm.tracer.valid)
+		P_SetObjectMomZ(tm.tracer, 35*FU, false)
+		tm.tracer.sprung = true
+	end
+	*/
+	
+	if (t.flags & MF_SPRING)
+		local twod = (tm.flags2 & MF2_TWOD or twodlevel)
+		/*
+		if p.inkart
+		and (tm.tracer and tm.tracer.valid)
+			local car = tm.tracer
+			P_DoSpring(t,car)
+			P_DoSpring(t,tm)
+			--?
+			if (takis.inWater)
+				car.momz = FixedDiv($,FU*3/5)
+			end
+			if (mobjinfo[t.type].damage ~= 0)
+			and (mobjinfo[t.type].reactiontime == 0)
+				car.angle = t.angle
+				tm.angle = t.angle
+				p.drawangle = t.angle
+				car.tiregrease = 2*TR
+			end
+			car.sprung = true
+			return
+		end
+		*/
+		if ((mobjinfo[t.type].mass == 0) and (mobjinfo[t.type].damage ~= 0))
+		and not twod
+			
+			TakisResetHammerTime(p)
+			P_DoSpring(t,tm)
+			
+			--P_InstaThrust(tm,t.angle,takis.prevspeed+mobjinfo[t.type].damage)
+			tm.angle,p.drawangle = t.angle,t.angle
+			tm.eflags = $|MFE_SPRUNG
+			takis.fakesprung = true
+			p.homing = 0
+			
+			--S_StartSound(t,mobjinfo[t.type].painsound)
+			--t.state = mobjinfo[t.type].raisestate
+			
+			if (t.info.painchance == 3)
+			and not (takis.noability & NOABIL_TRANSFO)
+				if (t.flags2 & MF2_AMBUSH)
+				and not (takis.transfo & TRANSFO_BALL)
+				and (tm.health)
+					S_StartSound(tm,sfx_trnsfo)
+					tm.state = S_PLAY_ROLL
+					p.pflags = $|PF_SPINNING
+					takis.transfo = $|TRANSFO_BALL
+					TakisAwardAchievement(p,ACHIEVEMENT_BOWLINGBALL)
+				end
+				
+				/*
+				takis.nadocount = 3
+				if not (takis.transfo & TRANSFO_TORNADO)
+					takis.transfo = $|TRANSFO_TORNADO
+				end
+				if not (TakisReadAchievements(p) & ACHIEVEMENT_TORNADO)
+					takis.nadotuttic = 5*TR
+				end
+				
+				TakisAwardAchievement(p,ACHIEVEMENT_TORNADO)
+				*/
+			end
+			
+		end
+	end
+	
+	--friendlyfire
+	if (t.type == MT_PLAYER)
+	and (t.player and t.player.valid)
+	and CanPlayerHurtPlayer(p,t.player)
+		--people bowling
+		if (p.pflags & PF_SPINNING)
+		and not (t.player.inkart or p.inkart)
+			if not (takis.transfo & TRANSFO_BALL)
+				TakisAddHurtMsg(t.player,p,HURTMSG_SLIDE)
+			else
+				TakisAddHurtMsg(t.player,p,HURTMSG_BALL)
+			end
+			P_DamageMobj(t,tm,tm,1)
+			
+			LaunchTargetFromInflictor(1,t,tm,63*tm.scale,takis.accspeed/5)
+			P_Thrust(tm,p.drawangle,5*tm.scale)
+			L_ZLaunch(t,P_RandomRange(5,15)*tm.scale,true)
+			
+			SpawnEnemyGibs(t,tm)
+			SpawnBam(tm,true)
+			
+			if p.inkart
+				P_KillMobj(t,tm,tm,DMG_INSTAKILL)
+				tm.player.takistable.saveddmgt = DMG_INSTAKILL
+				tm.player.takistable.deathfunny = true
+			end
+			S_StartSound(t,sfx_bowl)
+			S_StartSound(tm,sfx_smack)
+			takis.ballhits = $ + 1
+			
+			if (takis.ballhits == 10)
+				TakisAwardAchievement(p, ACHIEVEMENT_STRIKE)
+			end
+		--run people over!
+		/*
+		elseif (p.inkart)
+		and (takis.accspeed >= 10*FU)
+		and not t.player.inkart
+			P_DamageMobj(t,tm,tm,100)
+			LaunchTargetFromInflictor(1,t,tm,63*tm.scale,takis.accspeed/5)
+			P_Thrust(tm,p.drawangle,50*tm.scale)
+			L_ZLaunch(t,P_RandomRange(5,15)*tm.scale,true)
+			P_MovePlayer(t.player)
+			TakisKart_ChangeLicense(p,"ranover",1)
+			
+			SpawnEnemyGibs(t,tm)
+			SpawnBam(tm,true)
+			
+			S_StartSound(t,sfx_tsplat)
+			S_StartSound(tm,sfx_smack)
+		*/
 		--stomp
-		elseif (t.type == MT_PLAYER)
-		and (takis.transfo & TRANSFO_METAL)
-		and L_ZCollide(t,tm)
+		elseif (takis.transfo & TRANSFO_METAL)
 		and (tm.momz*takis.gravflip < 0)
-		and CanPlayerHurtPlayer(p,t.player)
 			L_ZLaunch(tm,-takis.lastmomz*4/5)
 			P_KillMobj(t,tm,tm,DMG_CRUSHED)
 			S_StartSound(mt,sfx_mario5)
@@ -6054,8 +6236,8 @@ addHook("MobjMoveCollide",function(tm,t)
 			S_StartSound(t,sfx_smack)
 			S_StartSound(tm,sfx_sdmkil)
 		end
-		
 	end
+	
 end,MT_PLAYER)
 
 -- collision stuff for 'nado
@@ -6282,6 +6464,26 @@ addHook("MobjMoveBlocked", function(me, thing, line)
 	*/
 end, MT_PLAYER)
 
+addHook("TouchSpecial", function(bubble, me)
+	if not (bubble and bubble.valid) then return end
+	if not (me and me.valid) then return end
+	if not (me.skin == TAKIS_SKIN) then return end
+	if not (me.player and me.player.valid) then return end
+	
+	local p = me.player
+	local takis = p.takistable
+	
+	if not takis then return end
+	
+	--try not to steal from other people
+	if (takis.transfo & TRANSFO_METAL)
+	or (p.inkart)
+		bubble.flags = $|MF_SPECIAL
+		bubble.health = bubble.info.spawnhealth
+		return true
+	end
+	
+end,MT_EXTRALARGEBUBBLE)
 addHook("MobjDeath", function(mobj, inflictor, source)
 	if source 
 	and source.valid 
@@ -6419,15 +6621,17 @@ local function happyhourmus(oldname, newname, mflags,looping,pos,prefade,fade)
 		newname = string.lower(newname)
 		
 		if newname == "_clear"
+		or newname == "chfail"
+		or newname == "chpass"
 			--mapmusname = song
 			return "blstcl",mflags,true,pos,prefade,fade	
 		end
 	end
 	
 	local dohhmus = HH_CanDoHappyStuff(consoleplayer)
-	if (takis.shotgunned
+	if /*(takis.shotgunned
 	and ultimatemode)
-	or (takis.transfo & TRANSFO_METAL)
+	or */ (takis.transfo & TRANSFO_METAL)
 		dohhmus = false
 	end
 	
@@ -6512,6 +6716,7 @@ local function happyhourmus(oldname, newname, mflags,looping,pos,prefade,fade)
 			if not isspecsong
 				return "_metlc",mflags,looping,pos,prefade,fade
 			end
+		/*
 		elseif consoleplayer.takistable.shotgunned
 			
 			if not ultimatemode then return end
@@ -6520,7 +6725,7 @@ local function happyhourmus(oldname, newname, mflags,looping,pos,prefade,fade)
 			and happysongs[newname] ~= true
 				return "war",mflags,looping,pos,prefade,fade
 			end
-			
+		*/
 		end
 	end
 end

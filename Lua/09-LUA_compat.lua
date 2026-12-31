@@ -13,6 +13,7 @@ local compat = {
 	battlemod = false,
 	gsrailskin = false,
 	mmshowdown = false,
+	shadowbike = false,
 }
 
 local function printf(...)
@@ -26,19 +27,25 @@ local function printf(...)
 	Tprtable("compat",compat)
 end
 
-addHook("ThinkFrame",do
+addHook("AddonLoaded",do
+	if TAKIS_MISC.mapSet
+		TAKIS_MISC.mapSet()
+	end
+	
 	if (OLDC and OLDC.SetSkinFullName) and not compat.oldcname
 		OLDC.SetSkinFullName(TAKIS_SKIN,"Takis")
 		compat.oldcname = true
 		printf("Added OLDC Fullname.")
 	end
 	if (AddSkipMonitor) and not compat.skipmonitor
+	and TakisMT_Exists(MT_SHOTGUN_BOX)
 		AddSkipMonitor(MT_SHOTGUN_BOX,35,"Time to kick ass!","")
 		compat.skipmonitor = true
 		printf("Added Shotgun box for Skip.")
 	end
 	if skins["inazuma"]
 	and not compat.inatext
+	and (TAKIS_TEXTBOXES ~= nil)
 		TAKIS_TEXTBOXES.ultzuma = {
 			[1] = { 
 				name = takisname,
@@ -68,6 +75,7 @@ addHook("ThinkFrame",do
 	end
 	if skins["npeppino"]
 	and not compat.peptext
+	and (TAKIS_TEXTBOXES ~= nil)
 		TAKIS_TEXTBOXES.ntopp = {
 			[1] = { 
 				name = takisname,
@@ -132,18 +140,19 @@ addHook("ThinkFrame",do
 			if (takis.pitanim
 			or ((takis.pittime >= (3*TR)-2) and takis.onGround)
 			and takis.isTakis)
-			or p.inkart
+			or (p.inkart and touch.kart_nopizzaface)
 				PTSR.DoParry(touch,pizza)
 				return true
 			end
 			
 		end)
 		
-		PTSR_AddHook("pfprestunthink",function(pizza)
-			if not (pizza and pizza.valid) then return end
-			
-			pizza.takis_flingme = false
-		end)
+		Takis_Hook.addHook("CanFlingThing",function(pizza)
+			return false
+		end, MT_PIZZA_ENEMY)
+		Takis_Hook.addHook("CanFlingThing",function(pizza)
+			return false
+		end, MT_PT_JUGGERNAUTCROWN)
 		
 		PTSR_AddHook("onlap",function(lapper)
 			if not (lapper and lapper.valid) then return end
@@ -170,22 +179,56 @@ addHook("ThinkFrame",do
 			end
 		end)
 		
+		--its GOTTA exist
+		/*
+		addHook("MobjSpawn",function(clock)
+			clock.takis_ringtype = true
+			clock.takis_givecombotime = true
+			
+			--ensure ours always runs
+			clock.takis_collect = {
+				--[player_t] = (latest_lap),
+			}
+		end,MT_PTSR_ESCAPECLOCK)
+		
+		--basically steal jisks code (but format it better because i am a
+		--better programmer)
+		addHook("TouchSpecial",function(special,toucher)
+			local player = toucher.player
+			
+			local takis = player.takistable
+			
+			if not (special and special.valid) then return end
+			if not (toucher and toucher.valid) then return end
+			if not (player and player.valid) then return end
+			if not PTSR.pizzatime then return end
+			if not (takis) then return end
+			if not (skins[player.skin].name ~= TAKIS_SKIN) then return end
+			
+			print("ASDASDASDSAD")
+			
+			if special.takis_collect then
+				if special.takis_collect[player] == nil
+				or special.takis_collect[player] ~= player.ptsr.laps then
+					takis.HUD.rings.sprite = sprnames[special.sprite] or "RING"
+					takis.HUD.rings.type = special.type
+					
+					special.takis_collect[player] = player.ptsr.laps
+				end
+			end
+		end,MT_PTSR_ESCAPECLOCK)
+		*/
+		
 		compat.ptsrhook = true
 		printf("Added PTSR stuff.")
 	end
-	if (ZE2	
-	and ZE2.AddConfig)
+	if (ZE2)
 	and not compat.ze2config
-		ZE2.AddConfig("takisthefox", {
-			normalspeed = 19 * FRACUNIT,
-			sprintboost = 12 * FRACUNIT,
+		ZE2:AddCharacterConfig("takisthefox", {
+			speed = "normal",
 			health = 60,
-			charability = CA_DOUBLEJUMP,
-			charability2 = CA2_NONE,
-			jumpfactor = FU*4/5,
-			actionspd = 30*FRACUNIT,
 			desc1 = "Ready to blast zombies.",
-			desc2 = "Average speed. Double jump included."
+			desc2 = "Average speed, nothin' special."
 		})
 		
 		/*
@@ -335,6 +378,14 @@ addHook("ThinkFrame",do
 			func_postcollide = Titanium_PostCollide
 			*/
 		}
+		
+		--have to use bm priority
+		Takis_Hook.addHook("CanPlayerHurtPlayer",function(p1,p2, nobs)
+			if (CBW_Battle and CBW_Battle.BattleGametype())
+				return false
+			end
+		end)
+		
 		compat.battlemod = true
 		printf("Added BattleMod stuff.")
 	end
@@ -343,6 +394,7 @@ addHook("ThinkFrame",do
 		GS_RAILS_SKINS[TAKIS_SKIN] = {}
 		local GS_SKIN = GS_RAILS_SKINS[TAKIS_SKIN]
 		
+		GS_SKIN.TWISTBUTTON = BT_CUSTOM2
 		GS_SKIN["PreGrindThinker"] = function(p,me,gs,rail)
 			local takis = p.takistable
 			
@@ -376,9 +428,91 @@ addHook("ThinkFrame",do
 	if MM and MM.showdownSprites
 	and not compat.mmshowdown
 		MM.showdownSprites[TAKIS_SKIN] = "MMSD_TAKISTF"
+		local mm_gunitems = {
+			["shotgun"] = true,
+			["revolver"] = true,
+			["luger"] = true,
+			["devluger"] = true,
+		}
+		
+		MM.addHook("ItemUse",function(p)
+			local takis = p.takistable
+			local me = p.mo
+			
+			if not (takis) then return end
+			if not (me and me.valid) then return end
+			if (me.skin ~= TAKIS_SKIN) then return end
+			
+			local item = p.mm.inventory.items[p.mm.inventory.cur_sel]
+			
+			if (item == nil) then return end
+			
+			if mm_gunitems[item.id] == true
+				takis.HUD.viewmodel.frameinc = 5*4
+				p.weapondelay = item.max_cooldown
+				return
+			end
+			
+			p.weapondelay = item.max_cooldown
+			takis.weapondelaytics = 1
+		end)
+		
+		local function SwitchItem(p)
+			local takis = p.takistable
+			local me = p.mo
+			
+			if not (takis) then return end
+			if (me.skin ~= TAKIS_SKIN) then return end
+			
+			takis.HUD.viewmodel.boby = max($, 70*FU)
+			
+			local item = p.mm.inventory.items[p.mm.inventory.cur_sel]
+			
+			if (item == nil)
+				p.weapondelay = 0
+				takis.weapondelaytics = 0
+				return
+			end
+			
+			p.weapondelay = item.cooldown
+			if p.weapondelay
+				takis.weapondelaytics = 1
+			end
+			
+		end
+		
+		MM.addHook("InventorySwitch",SwitchItem)
+		MM.addHook("ItemDrop",SwitchItem)
+		
+		MM.addHook("CorpseSpawn",function(me, corpse)
+			local p = me.player
+			local takis = p.takistable
+			
+			if not (takis) then return end
+			if not (me and me.valid) then return end
+			if (me.skin ~= TAKIS_SKIN) then return end
+			
+			me.momx,me.momy,me.momz,p.drawangle = corpse.momx,corpse.momy,corpse.momz,corpse.angle
+		end)
 		
 		compat.mmshowdown = true
-		printf("Saxa's MM stuff.")
+		printf("Added Saxa's MM stuff.")
+	end
+	if AddBikeTvInteraction
+	and not compat.shadowbike
+		AddBikeTvInteraction(TAKIS_SKIN, function(me, var1, var2, golden)
+			local p = me.player
+			
+			local kart = P_SpawnMobjFromMobj(me, 0,0, GetActorZ(me,me,4), MT_TAKIS_KART)
+			P_SetObjectMomZ(kart, 5*FU)
+			kart.nopizzaface = true
+			
+			kart.angle = me.angle
+			kart.color = p.skincolor
+			kart.paidfor = true
+		end)
+		compat.shadowbike = true
+		printf("Added Shadow Monitor stuff.")
 	end
 end)
 

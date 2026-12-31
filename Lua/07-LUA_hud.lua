@@ -9,6 +9,28 @@ local modname = "takisthefox"
 local battleoffset = 15
 local textboxmoveup = 0
 local doihaveminhud = false
+local V_CARDTRANS = V_HUDTRANS
+local liteBuild = dofile("liteBuild.lua")
+local cv_numlaps = CV_FindVar("numlaps")
+
+local hh_hud = {
+	xoffset = 0,
+}
+
+--where -1 is invisible
+local htranstable = {
+	[0] = -1,
+	[1] = 9,
+	[2] = 9,
+	[3] = 8,
+	[4] = 8,
+	[5] = 7,
+	[6] = 7,
+	[7] = 6,
+	[8] = 6,
+	[9] = 5,
+	[10] = 5,
+}
 
 local function setinterp(v,set)
 	if (v.interpolate)
@@ -17,13 +39,23 @@ local function setinterp(v,set)
 		return -1
 	end
 end
+local function setlatch(v,set)
+	if (v.interpLatch)
+		return v.interpLatch(set)
+	else
+		return -1
+	end
+end
 
 local modversion = dofile("versionNum.lua")
-modversion = string.sub($,1,12)
+--modversion = string.sub($,1,12)
 local builddate = dofile("buildDate.lua")
 
 local viewingangles = {}
 local aimingangles = {}
+
+local oldrings = 0
+local oldrings_flash = 0
 
 --HUD flyingscore
 local hfs = {
@@ -34,8 +66,14 @@ local hfs = {
 }
 rawset(_G,"Takis_HUDBonus",{})
 --moved here because ummm man i dont even know
-rawset(_G,"TakisAddBonus",function(p,type,text,time,score)
+rawset(_G,"TakisAddBonus",function(p,type,text,time,score,scoremap)
 	if Takis_HUDBonus[p] == nil then Takis_HUDBonus[p] = {} end
+	
+	if (type == "remove")
+		for k,bonus in ipairs(Takis_HUDBonus[p])
+			table.remove(Takis_HUDBonus[p],k)
+		end
+	end
 	
 	table.insert(Takis_HUDBonus[p],{
 		type = type,
@@ -44,14 +82,40 @@ rawset(_G,"TakisAddBonus",function(p,type,text,time,score)
 		tics = time + TR,
 		stics = time + TR,
 		score = score,
+		scoremap = scoremap,
 		ypos = (hfs.scorey-30)*FU,
 		wait = 12,
 	})
 end)
 addHook("MapLoad",do
 	Takis_HUDBonus = {}
+	
+	oldrings_flash = 0
+	oldrings = 0
 end)
+
+--final demo zone
+addHook("PlayerSpawn",function(p)
+	if (multiplayer or netgame) then return end
+	local mh = mapheaderinfo[gamemap]
+	
+	if not (mh and mh.levelflags & (LF_NORELOAD|LF_NOTITLECARDRESPAWN)) then return end
+	
+	Takis_HUDBonus = {}
+end)
+
+--i like to shadow stuff A LOT
+local mathmax = max
 local combopatchx = 0
+local combo_back
+local combo_fill
+--dont recalculate any of this after the first render
+local timeshit_message = {
+	letters = {},
+	width = 0,
+	init = false
+}
+local fctoken
 
 --TODO: remove all separate black boxes and simplify them into
 --		one generic drawing func
@@ -59,10 +123,11 @@ local function drawblackbox(v, x,y, width,height, flags, colormap)
 	width = max($,4*FU)
 	height = max($,7*FU)
 	
-	local fill = v.cachePatch("TA_BB_STENC_F")
-	local tcorn = v.cachePatch("TA_BB_STENC_TC")
-	local bcorn = v.cachePatch("TA_BB_STENC_BC")
-	local cornf = v.cachePatch("TA_BB_STENC_FC")
+	local pre = (colormap == nil) and "TA_BB_STENC_" or "TA_BB_STENCG_"
+	local fill = v.cachePatch(pre.."F")
+	local tcorn = v.cachePatch(pre.."TC")
+	local bcorn = v.cachePatch(pre.."BC")
+	local cornf = v.cachePatch(pre.."FC")
 	
 	local fhei = fill.height*FU
 	v.drawStretched(x + 2*FU,y,
@@ -100,6 +165,34 @@ local function drawblackbox(v, x,y, width,height, flags, colormap)
 	end
 end
 
+--returns snapped position to absolute green coords
+--if you dont need the coord, leave it nil
+--TODO: snaptobottom isnt accurate
+local function getabsolute(v, x,y, flags)
+	local total_width = (v.width() / v.dupx()) + 1
+	local total_height = (v.height() / v.dupy()) + 1
+	
+	local fx,fy
+	
+	if x ~= nil
+		if (flags & V_SNAPTOLEFT)
+			fx = (160*FU-(total_width*FU/2)) + x
+		elseif (flags & V_SNAPTORIGHT)
+			fx = (160*FU+(total_width*FU/2)) + x
+		end
+	end
+	
+	if y ~= nil
+		if (flags & V_SNAPTOTOP)
+			fy = ((100*FU)-(total_height*FU/2)) + y
+		elseif (flags & V_SNAPTOBOTTOM)
+			fy = ((100*FU)+(total_height*FU/2)) + y
+		end
+	end
+
+	return fx,fy
+end
+
 local function drawfont(v, x,y, scale, text, font, align, flags, cmap)
 	if align == nil then align = "left" end
 	
@@ -130,15 +223,34 @@ local function happyshakelol(v)
 	
 	return shakex,shakey
 end
-
+local function getdec(v)
+	return v.RandomByte() * 256 * (v.RandomChance(FU/2) and 1 or -1)
+end
 
 --if TAKIS_ISDEBUG then return end
 
 --HEALTH----------
 
+local bombfusetimer = TAKIS_MAX_HEARTCARDS*FU
+local bombanimtimer = -5
+local bomb
+local fuse
+local normal_card
+local empty_card
+local boss_card
 local function drawheartcards(v,p)
 
 	if (customhud.CheckType("takis_heartcards") != modname) return end
+	
+	if not (normal_card and normal_card.valid)
+		normal_card = v.cachePatch("HEARTCARD1")
+	end
+	if not (boss_card and boss_card.valid)
+		boss_card = v.cachePatch("HEARTCARD3")
+	end
+	if not (empty_card and empty_card.valid)
+		empty_card = v.cachePatch("HEARTCARD2")
+	end
 	
 	if p.takis_noabil ~= nil
 	and mapheaderinfo[gamemap].takis_tutorialmap ~= nil
@@ -158,6 +270,19 @@ local function drawheartcards(v,p)
 	or amiinsrbz
 	or p.takistable.hhexiting
 		return
+	end
+	
+	if (hud.enabled("score") or hud.enabled("time") or hud.enabled("rings"))
+	and not (p.takistable.inBattle)
+		local y = 9*FU
+		if (p.takistable.inBattle)
+			y = $+battleoffset*FU	
+		end
+		
+		v.drawScaled(8*FU,y,FU,
+			v.cachePatch("TA_HUDBG"..(doihaveminhud and "2" or "1")),
+			V_SNAPTOLEFT|V_SNAPTOTOP|V_HUDTRANSHALF
+		)
 	end
 	
 	local xoff = 15*FU
@@ -181,55 +306,137 @@ local function drawheartcards(v,p)
 	
 	--space allocated for all the cards
 	local bump = TAKIS_MISC.cardbump
-	/*
-	if ((TAKIS_NET.inbossmap)
-	and (takis.HUD.bosscards.mo and takis.HUD.bosscards.mo.valid)
-	and (takis.HUD.bosscards.mo and takis.HUD.bosscards.mo.health))
-	or (HAPPY_HOUR.happyhour)
-		bump = TAKIS_MISC.cardbump
-	end
-	*/
-	local maxspace = 90*FU+bump
+	local maxspace = 90*FU + bump
+	local snapping = V_SNAPTOLEFT|V_SNAPTOTOP
+	bump = $/2 
 	
 	--position of the first card
 	local maxx = maxspace
+	if (FangsHeist and FangsHeist.isMode())
+		maxx = $ + 80*FU
+		xoff = 15*FU
+	end
+	
+	if ultimatemode
+	or (mapheaderinfo[gamemap] and mapheaderinfo[gamemap].takis_bombhp ~= nil)
+		setinterp(v,true)
+		local flags = V_CARDTRANS
+		
+		flags = $|V_PERPLAYER|snapping
+		
+		local percent = FixedDiv(bombfusetimer, TAKIS_MAX_HEARTCARDS*FU)
+		bombfusetimer = ease.linear(FU/4, $, takis.heartcards*FU)
+		
+		xoff = $ + 7*FU
+		if FixedFloor(bombfusetimer) > 0
+			bombanimtimer = -5
+			
+			if not (fuse and fuse.valid)
+				fuse = v.cachePatch("TABHP_FUSE")
+			end
+			if not (bomb and bomb.valid)
+				bomb = v.cachePatch("TABHP_BOMB")
+			end
+			
+			v.drawScaled(xoff,
+				0,
+				FU,
+				bomb,
+				flags
+			)
+			
+			local width = fuse.width * percent
+			v.drawCropped(xoff,0,
+				FU,FU,
+				fuse,
+				flags, nil,
+				0,0,
+				width, fuse.height*FU
+			)
+			local yoff = 0
+			local smallwid = 30*FU
+			--local smallestwid = 8*FU
+			if width <= smallwid
+				yoff = 23 * FixedDiv(width - smallwid + FU, smallwid)
+				/*
+				if width > smallestwid
+				else
+					yoff = 23*FU - (10 * FixedDiv(width + FU, smallestwid))
+				end
+				*/
+			end
+			
+			width = $+22*FU
+			
+			v.drawScaled(xoff + width,
+				yoff,
+				FU,
+				v.cachePatch("TABHP_FUSE"..((leveltime/2) % 4)),
+				flags
+			)
+		else
+			if bombanimtimer == -5
+				bombanimtimer = N
+			else
+				bombanimtimer = max($-1,-1)
+			end
+			
+			if bombanimtimer ~= -1
+				local frame = R_Frame2Char(N - bombanimtimer)
+				v.drawScaled(xoff + 24*FU,
+					83*FU,
+					FU,
+					v.cachePatch("TKEX"..frame.."0"),
+					flags
+				)
+			end
+		end
+		setinterp(v,false)
+		return
+	end
+	
+	local flags = snapping|V_PERPLAYER
 	
 	--heart cards
 	for i = 1, TAKIS_MAX_HEARTCARDS do
-		
 		local j = i
 		
-		local eflag = V_HUDTRANS
-		if (TAKIS_NET.inbossmap)
-		and (takis.HUD.bosscards and takis.HUD.bosscards.mo and takis.HUD.bosscards.mo.valid)
-		and (takis.HUD.bosscards.mo and takis.HUD.bosscards.mo.health)
-			eflag = $ &~V_HUDTRANS
-			eflag = $|(v.userTransFlag())
-		end
+		local eflag = V_CARDTRANS
 		
 		--patch
-		local patch = v.cachePatch("HEARTCARD1")
-		if ultimatemode
-			patch = v.cachePatch("HEARTCARD3")
-		end
+		local patch = ultimatemode and boss_card or normal_card
 		
-		local hp = (takis.HUD.heartcards.spintic) and takis.HUD.heartcards.oldhp or takis.heartcards
+		--local hp = (takis.HUD.heartcards.spintic) and takis.HUD.heartcards.oldhp or takis.heartcards
 		
 		if takis.HUD.heartcards.spintic
-			local maxhp2 = takis.heartcards
-			if (TAKIS_MAX_HEARTCARDS-i > takis.HUD.heartcards.oldhp - 1)
-				patch = v.cachePatch("HEARTCSPIN"..4-(takis.HUD.heartcards.spintic/2))
+			--local maxhp2 = takis.heartcards
+			if not takis.HUD.heartcards.removespin
+				if (TAKIS_MAX_HEARTCARDS-i > takis.HUD.heartcards.oldhp - 1)
+					patch = v.cachePatch("HEARTCSPIN"..4-(takis.HUD.heartcards.spintic/2))
+				end
+			/*
+			else
+				if (takis.heartcards - 1 > takis.HUD.heartcards.oldhp - 1)
+					patch = v.cachePatch("HEARTCSPIN"..(takis.HUD.heartcards.spintic/2))
+				end
+			*/
 			end
 		end
-		if TAKIS_MAX_HEARTCARDS-i > takis.heartcards - 1
+		
+		if TAKIS_MAX_HEARTCARDS-i > (takis.heartcards - (p.exiting and takis.eatencards or 0)) - 1
+		--and not (takis.HUD.heartcards.spintic and takis.HUD.heartcards.removespin)
 		or p.spectator
-			patch = v.cachePatch("HEARTCARD2")
+			if (takis.HUD.heartcards.spintic and takis.HUD.heartcards.removespin)
+			and not (TAKIS_MAX_HEARTCARDS-i > takis.HUD.heartcards.oldhp - 1)
+				patch = v.cachePatch("HEARTCSPIN"..(takis.HUD.heartcards.spintic/2))
+			else
+				patch = empty_card
+			end
+			
 			if p.spectator
 				eflag = V_HUDTRANSHALF
 			end
 		end
-		
-		--
 		
 		--always make the first card (onscreen) go up
 		local add = -3*FU
@@ -242,6 +449,12 @@ local function drawheartcards(v,p)
 		if TAKIS_MAX_HEARTCARDS == 1
 			add = 0
 			j = 0
+		end
+		
+		if (TAKIS_MISC.lastbump & 1)
+			add = $ + (bump * (i%2 and 1 or -1))
+		else
+			add = $ - (bump * (i%2 and 1 or -1))
 		end
 		
 		--shake
@@ -276,12 +489,11 @@ local function drawheartcards(v,p)
 		)
 		
 		if (takis.inBattle) then add = $+battleoffset*FU end
-
+		
 		--draw from last to first
-		local flags = V_SNAPTOLEFT|V_SNAPTOTOP|V_PERPLAYER|eflag
-		v.drawScaled(maxx-(incre)+xoff+shakex,
-			15*FU+add-takis.HUD.heartcards.add+shakey,
-			4*FU/5, patch, flags
+		v.drawScaled(maxx - incre + xoff + shakex,
+			15*FU + add - takis.HUD.heartcards.add + shakey,
+			4*FU/5, patch, flags|eflag
 		)
 	end
 	
@@ -320,7 +532,9 @@ local function drawbosscards(v,p)
 	if (bosscards.mo.health)
 		bump = TAKIS_MISC.cardbump
 	end
-	local maxspace = 110*FU+bump
+	local maxspace = 110*FU + bump + ((bosscards.maxcards > 8) and FixedDiv(bosscards.maxcards*FU, 8*FU)*35 or 0)
+	bump = $/2
+	--print(string.format("%f, %f",FixedDiv(bosscards.maxcards*FU, 8*FU), maxspace) )
 	
 	--position of the first card
 	local maxx = maxspace
@@ -338,26 +552,28 @@ local function drawbosscards(v,p)
 	end
 	xoff = $+tween
 	
+	local flags = V_SNAPTORIGHT|V_SNAPTOTOP|V_FLIP
+	
 	--boss cards
 	for i = 1, bosscards.maxcards do
 		
 		local j = i
 		
-		local eflag = V_HUDTRANS
+		local eflag = V_CARDTRANS
+		/*
 		if (TAKIS_NET.inbossmap)
 		and (bosscards.mo and bosscards.mo.health)
 			eflag = $ &~V_HUDTRANS
 			eflag = $|(v.userTransFlag())
 		end
+		*/
 		
 		--patch
-		local patch = v.cachePatch("HEARTCARD3")
-		if (bosscards.name == "Rakis")
-			patch = v.cachePatch("HEARTCARD1")
-		end
+		local patch = (bosscards.name == "Rakis") and normal_card or boss_card
 		
+		--TODO: flipping
 		if bosscards.maxcards-i > bosscards.cards-1
-			patch = v.cachePatch("HEARTCARD2")
+			patch = empty_card
 		end			
 		--
 		
@@ -372,7 +588,13 @@ local function drawbosscards(v,p)
 		if bosscards.maxcards == 1
 			add = 0
 		end
-			
+		
+		if (iseven and TAKIS_MISC.lastbump & 1)
+			add = $ + (bump * (i%2 and 1 or -1))
+		else
+			add = $ - (bump * (i%2 and 1 or -1))
+		end
+		
 		local shakex,shakey = 0,0
 		if bosscards.cardshake
 		and not (paused)
@@ -401,10 +623,9 @@ local function drawbosscards(v,p)
 		)
 		
 		--draw from last to first
-		local flags = V_SNAPTORIGHT|V_SNAPTOTOP|eflag|V_FLIP
-		v.drawScaled(300*FU-(maxx-(incre)+xoff)+shakex,
-			15*FU+add+shakey,
-			4*FU/5, patch, flags
+		v.drawScaled(300*FU - ((maxx - incre) + xoff) + shakex,
+			15*FU + add + shakey,
+			4*FU/5, patch, flags|eflag
 		)
 	end
 	
@@ -417,7 +638,7 @@ end
 local faceticcer = 0
 
 --Use this instead of takis.HUD.statusface to avoid any potential resynchs,
---even though hud.statusface is only used for hud and not positioning
+--even though hud.statusface is only used for hud and not player positioning
 local statusface = {
 	state = '',
 	frame = 0,
@@ -460,10 +681,11 @@ local function calcstatusface(p,takis)
 	end
 	if ((takis.transfo & TRANSFO_BALL)
 	or (p.pflags & PF_SPINNING))
-	and (p.realmo.sprite2 == SPR2_ROLL)
+	and (p.panim == PA_ROLL)
+	--and (p.realmo.sprite2 == SPR2_ROLL)
 		--im lazy and dont want to draw more ball frames
 		statusface.state = "SPR2"
-		statusface.spr2 = SPR2_ROLL
+		statusface.spr2 = p.realmo.sprite2
 		statusface.frame = p.realmo.frame
 		statusface.priority = 0
 		noretrooverride = true
@@ -582,6 +804,7 @@ local function drawface(v,p)
 	if (customhud.CheckType("takis_statusface") != modname) return end
 	
 	if (p.takis_noabil ~= nil and mapheaderinfo[gamemap].takis_tutorialmap ~= nil) then return end
+	if (FangsHeist and FangsHeist.isMode()) then return end
 	
 	local amiinsrbz = false
 	
@@ -607,7 +830,7 @@ local function drawface(v,p)
 	if (me.skin ~= TAKIS_SKIN) then return end
 	if (doihaveminhud) then return end
 	
-	local eflags = V_HUDTRANS
+	local eflags = V_CARDTRANS
 	
 	local headcolor
 	if p.spectator
@@ -664,13 +887,6 @@ local function drawface(v,p)
 		end
 	end
 	
-	if (TAKIS_NET.inbossmap)
-	and (takis.HUD.bosscards.mo and takis.HUD.bosscards.mo.valid)
-	and (takis.HUD.bosscards.mo and takis.HUD.bosscards.mo.health)
-		eflags = $ &~(V_HUDTRANS|V_HUDTRANSHALF)
-		eflags = $|(v.userTransFlag())
-	end
-	
 	if (takis.inBattle) then y2 = $+battleoffset*FU end
 	
 	if flip == true then eflags = $|V_FLIP end
@@ -683,46 +899,50 @@ local function drawface(v,p)
 
 end
 
+--read statusface comment above
+local boss_statusface = {
+	priority = 0,
+	state = "IDLE",
+	frame = 0,
+}
 local function calcbossface(bosscards,me)
-	local status = bosscards.statusface
-	
 	--idle
-	status.state = "IDLE"
-	status.frame = (leveltime/3)%2
-	status.priority = 0
+	boss_statusface.state = "IDLE"
+	boss_statusface.frame = (leveltime/3)%2
+	boss_statusface.priority = 0
 		
 	if (bosscards.maxcards > 0)
 	and (bosscards.cards <= 2)
-		status.state = "LWHP"
-		status.frame = (2*leveltime/3)%2
-		status.priority = 0	
+		boss_statusface.state = "LWHP"
+		boss_statusface.frame = (2*leveltime/3)%2
+		boss_statusface.priority = 0	
 	end
 	
-	if status.priority < 10
+	if boss_statusface.priority < 10
 		
 		--dead
 		if (not me.health)
 		or (bosscards.cards == 0)
-			status.state = "DEAD"
-			status.frame = 0
-			status.priority = 9
+			boss_statusface.state = "DEAD"
+			boss_statusface.frame = 0
+			boss_statusface.priority = 9
 		end
 	end
 	
-	if status.priority < 9
+	if boss_statusface.priority < 9
 		
 		--pain
 		if (me.flags2 & MF2_FRET)
 		or (me.state == me.info.painstate)
-			status.state = "PAIN"
-			status.frame = (leveltime%4)/2
-			status.priority = 8
+			boss_statusface.state = "PAIN"
+			boss_statusface.frame = (leveltime%4)/2
+			boss_statusface.priority = 8
 		end
 		
 	end
 	
 	
-	if status.priority < 8
+	if boss_statusface.priority < 8
 		
 		--evil grin when killing someone
 		-- --or attacking		
@@ -734,21 +954,25 @@ local function calcbossface(bosscards,me)
 		or (me.state == me.info.meleestate
 		or me.state == me.info.missilestate)
 		*/
-			status.state = "EVL_"
-			status.frame = (leveltime/4)%2
-			status.priority = 7
+			boss_statusface.state = "EVL_"
+			boss_statusface.frame = (leveltime/4)%2
+			boss_statusface.priority = 7
 		end
 		
 	end
 	
-	return status.state, status.frame
+	return boss_statusface.state, boss_statusface.frame
 end
 
 local function drawbossface(v,p)
 
 	if (customhud.CheckType("takis_statusface") != modname) return end
 	
-
+	if p.takistable.inNIGHTSMode
+	or (TAKIS_NET.inspecialstage)
+		return
+	end
+	
 	local takis = p.takistable
 	local me = p.mo
 	local bosscards = takis.HUD.bosscards
@@ -759,18 +983,11 @@ local function drawbossface(v,p)
 	if (takis.inChaos) then return end
 	if (doihaveminhud) then return end
 	
-	if p.takistable.inNIGHTSMode
-	or (TAKIS_NET.inspecialstage)
-		return
-	end
-	
-	local eflags = v.userTransFlag()
-	
 	local pre = TAKIS_BOSSCARDS.bossprefix[bosscards.mo.type]
-	local scale = 2*FU/5
-	
 	if pre == nil then return end
 	
+	local eflags = V_CARDTRANS
+	local scale = 2*FU/5
 	local healthstate,healthframe = calcbossface(bosscards,bosscards.mo)	
 	local headpatch
 	local headstring = pre..healthstate..tostring(healthframe)
@@ -826,20 +1043,6 @@ local function drawrings(v,p)
 	or (ultimatemode)
 		return
 	end
-
-	
-	if (hud.enabled("score") or hud.enabled("time") or hud.enabled("rings"))
-	and not (p.takistable.inBattle)
-		local y = 9*FU
-		if (p.takistable.inBattle)
-			y = $+battleoffset*FU	
-		end
-		
-		v.drawScaled(8*FU,y,FU,
-			v.cachePatch("TA_HUDBG"..(doihaveminhud and "2" or "1")),
-			V_SNAPTOLEFT|V_SNAPTOTOP|V_HUDTRANSHALF
-		)
-	end
 	
 	local takis = p.takistable
 	
@@ -857,6 +1060,16 @@ local function drawrings(v,p)
 	or G_RingSlingerGametype()
 	and not p.spectator)
 		flash = true
+	end
+	
+	oldrings_flash = max($-1,0)
+	if not flash
+		if takis.HUD.rings.drawrings < oldrings
+			if not oldrings_flash
+				oldrings_flash = TR
+			end
+			flash = true
+		end
 	end
 	
 	flash = (flash and ((leveltime%(2*TR)) < 30*TR) and (leveltime/5 & 1))
@@ -907,8 +1120,9 @@ local function drawrings(v,p)
 		
 		if takis.HUD.rings.shake
 			local s = takis.HUD.rings.shake
-			local shakex,shakey = v.RandomFixed()/6,v.RandomFixed()/6
+			local shakex,shakey = getdec(v) * s,getdec(v) * s
 			
+			/*
 			local d1 = v.RandomRange(-1,1)
 			local d2 = v.RandomRange(-1,1)
 			if d1 == 0
@@ -920,8 +1134,10 @@ local function drawrings(v,p)
 		
 			shakex = $*s*d1
 			shakey = $*s*d2
-			ringFx = $+shakex
-			ringFy = $+shakey
+			*/
+			
+			ringFx = $ + shakex/2
+			ringFy = $ + shakey/2
 		end
 		
 		local colormap
@@ -937,7 +1153,11 @@ local function drawrings(v,p)
 		end
 		
 		if flash
-			tcolormap = v.getColormap(TC_RAINBOW,SKINCOLOR_RED)
+			tcolormap = v.getStringColormap(V_REDMAP)
+		end
+		--overrides flashing
+		if (takis.HUD.rings.type == MT_BLUESPHERE)
+			tcolormap = v.getStringColormap(V_BLUEMAP)
 		end
 		
 		--classic x = 102
@@ -969,7 +1189,7 @@ local function drawrings(v,p)
 				V_SNAPTOLEFT|V_SNAPTOTOP|(eflag &~(V_FLIP|V_HUDTRANS))|V_PERPLAYER|oflag,
 				tcolormap
 			)
-				
+			
 		end
 		
 	else
@@ -990,7 +1210,7 @@ local function drawrings(v,p)
 		)
 		
 	end
-	
+	oldrings = takis.HUD.rings.drawrings
 end
 
 --      ----------
@@ -1091,9 +1311,9 @@ local function drawcountdown(v,p)
 		
 		local scorenum = "CMBCF"
 		local score = cd.number
-		local prevw
-		if not prevw then prevw = 0 end
-		local scale = 2*FU+cd.scale+cd.scale2
+		local prevw = 0
+		
+		local scale = 2*FU + cd.scale + cd.scale2
 		
 		local textwidth = 0
 		for i = 1,string.len(score)
@@ -1133,6 +1353,7 @@ end
 local function shouldtimerdraw(v,p,altpos,type,forcedraw)
 	if altpos
 	or modeattacking
+	or (marathonmode)
 		return true
 	end
 	
@@ -1142,7 +1363,6 @@ local function shouldtimerdraw(v,p,altpos,type,forcedraw)
 	and not HAPPY_HOUR.happyhour
 		if not p.exiting then return false; end
 	end
-	
 	
 	--this shouldnt happen because you never have minhud in these levels
 	if (doihaveminhud)
@@ -1155,7 +1375,6 @@ local function shouldtimerdraw(v,p,altpos,type,forcedraw)
 	return true
 end
 
---TODO: this wont show in tab menu
 local function drawtimer(v,p,altpos)
 
 	if (customhud.CheckType("time") != modname) return end
@@ -1272,7 +1491,11 @@ local function drawtimer(v,p,altpos)
 		timex = 100
 		timey = 45
 		
-		v.drawScaled(50*FU,
+		if ultimatemode
+			timex = 60
+		end
+		
+		v.drawScaled((ultimatemode and 15 or 50)*FU,
 			44*FU,
 			FU,
 			v.cachePatch("NGRTIMER"),
@@ -1306,6 +1529,8 @@ end
 
 --SCORE ----------
 
+--TODO: theres a weird bug where a longer string would shift the
+--		string more to the left lol
 local function drawscore(v,p)
 
 	if (customhud.CheckType("score") != modname) return end
@@ -1368,8 +1593,7 @@ local function drawscore(v,p)
 		scorenum = "GSCREFT"
 	end
 	
-	local prevw
-	if not prevw then prevw = 0 end
+	local prevw = 0
 	
 	--alignment stuff
 	--14 pixels away from edge like timer
@@ -1424,10 +1648,22 @@ local function drawscore(v,p)
 	end
 	
 	if fs.tics
-	and (doihaveminhud == false)
+		setinterp(v,true)
 		local expectedtime = 2*TR
-		local tics = ((2*TR)+1)-fs.tics
+		local tics = ((2*TR)+1) - fs.tics
 		
+		local cxpos,cypos = getabsolute(v,
+			takis.HUD.combo.basex + 5*FU + combopatchx,
+			takis.HUD.combo.basey + 7*FU,
+			V_SNAPTOLEFT|V_SNAPTOTOP
+		)
+		local sxpos,sypos = getabsolute(v, 
+			-(300*FU-((x*FU)+((v.cachePatch(scorenum.."1").width*4/10)*FU))),
+			(y*FU),
+			V_SNAPTORIGHT|V_SNAPTOTOP
+		)
+		
+		/*
 		local total_width = (v.width() / v.dupx()) + 1
 		local total_height = (v.height() / v.dupy()) + 1
 		
@@ -1436,24 +1672,40 @@ local function drawscore(v,p)
 
 		local sxpos = (160*FU+(total_width*FU/2))-(300*FU-((x*FU)+((v.cachePatch(scorenum.."1").width*4/10)*FU)))
 		local sypos = ((100*FU)-(total_height*FU/2))+(y*FU)
+		*/
+		
+		if doihaveminhud
+			/*
+			local backx = (takis.HUD.combo.x)-3*FU
+			local backy = takis.HUD.combo.y-9*FU
+			backx+3*FU,
+			backy+FU,
+			*/
+			
+			cxpos,cypos = getabsolute(v,
+				takis.HUD.combo.basex,
+				takis.HUD.combo.basey - 8*FU,
+				V_SNAPTOLEFT|V_SNAPTOTOP
+			)
+		end
 		
 		local fx = ease.inexpo(
 			( FU / expectedtime )*tics,
-			cxpos+5*FU+combopatchx, 
+			cxpos, 
 			sxpos
 		)
 		local fy = ease.inexpo(
 			( FU / expectedtime )*tics,
-			cypos+7*FU, 
+			cypos, 
 			sypos
 		)
 		
 		v.drawString(fx, fy, 
 			fs.num,
 			V_HUDTRANS|V_PERPLAYER,
-			"thin-fixed-center"
+			doihaveminhud and "thin-fixed" or "thin-fixed-center"
 		)
-		
+		setinterp(v,false)
 	end
 end
 
@@ -1768,6 +2020,8 @@ end
 
 --ordinal numbers
 local placetext = {
+	[-1] = ",",
+	
 	[1] = ",",
 	[2] = ":",
 	[3] = "!",
@@ -1789,6 +2043,7 @@ local placetext2 = {
 }
 
 local placestring = {
+	[-1] = '',
 	[0] = '',
 	[1] = "P",	--gold font
 	[2] = "S",	--silver font
@@ -1797,13 +2052,14 @@ local placestring = {
 
 local function isplayerlosing(p)
 	local winningpos = 1
-	local pcount = 0
+	local pcount = TAKIS_MISC.playercount
 	local takis = p.takistable
 	
 	if takis.placement == 1
 		return false
 	end
 	
+	/*
 	for player in players.iterate
 		if (player.spectator)
 			continue
@@ -1815,6 +2071,7 @@ local function isplayerlosing(p)
 			pcount = player.takistable.placement
 		end
 	end
+	*/
 	
 	if pcount <= 1
 		return false
@@ -1826,7 +2083,6 @@ local function isplayerlosing(p)
 	end
 	
 	return (takis.placement > winningpos)
-	
 end
 
 --i guess we could put placements here in match
@@ -1902,7 +2158,9 @@ local function drawlivesarea(v,p)
 		nolivestext = true
 	end
 	
-	local color = v.getColormap((colorized) and TC_RAINBOW or nil,(p.spectator) and SKINCOLOR_CLOUDY or p.skincolor)
+	local skincolor = G_GametypeHasTeams() and (p.ctfteam == 1 and skincolor_redteam or skincolor_blueteam) or p.skincolor
+	
+	local color = v.getColormap((colorized) and TC_RAINBOW or nil,(p.spectator) and SKINCOLOR_CLOUDY or skincolor)
 	local textmap = getnamemap(takis.HUD.hudname)
 	
 	--this is juuust wide enough to peak out from the side
@@ -1919,18 +2177,18 @@ local function drawlivesarea(v,p)
 		)
 		*/
 		
-		if TAKIS_ISDEBUG
-			local longestw = max(
+		do --if TAKIS_ISDEBUG
+			local longestw = max(max(
 				v.stringWidth(modversion,0,"thin"),
 				v.stringWidth(builddate,0,"thin")
-			)
+			), liteBuild and v.stringWidth("Lite Build",0,"thin") or 0)
 			longestw = $ + 6
 			
 			drawblackbox(v,
 				323*FU - x - longestw*FU,
-				y - 20*FU,
+				y - (liteBuild and 30 or 20)*FU,
 				longestw*FU,
-				24*FU,
+				(liteBuild and 34 or 24)*FU,
 				(flags &~(V_HUDTRANS|V_HUDTRANSHALF|V_SNAPTOLEFT))|V_HUDTRANSHALF|V_SNAPTORIGHT
 			)
 			v.drawString(320*FU - x,y-8*FU,
@@ -1943,6 +2201,13 @@ local function drawlivesarea(v,p)
 				(flags &~(V_SNAPTOLEFT))|V_ALLOWLOWERCASE|V_SNAPTORIGHT|V_HUDTRANS,
 				"thin-fixed-right"
 			)
+			if liteBuild
+				v.drawString(320*FU - x,y-24*FU,
+					"Lite Build",
+					(flags &~(V_SNAPTOLEFT))|V_ALLOWLOWERCASE|V_SNAPTORIGHT|V_HUDTRANS|V_YELLOWMAP,
+					"thin-fixed-right"
+				)
+			end
 		end
 	end
 	
@@ -2021,29 +2286,26 @@ local function drawlivesarea(v,p)
 		local score = lives
 		local scale = FU
 		
-		local prevw
-		if not prevw then prevw = 0 end
+		local prevw = 0
 		
 		local textwidth = 0
 		for i = 1,string.len(score)
-			local n = string.sub(score,i,i)
-			local patch = v.cachePatch(scorenum+n)
+			local patch = v.cachePatch(scorenum .. (string.sub(score,i,i)))
 			textwidth = $+(patch.width*scale*4/10)		
 		end
 		
+		scale = $/2
 		for i = 1,string.len(score)
-			local sc = FixedDiv(scale,2*FU)
-			local n = string.sub(score,i,i)
-			local patch = v.cachePatch(scorenum+n)
-			--local textwidth = (patch.width*scale*4/10)
-			v.drawScaled(x+prevw-textwidth+50*FU,
-				y-(patch.height*sc)+6*FU-(FU/2)-takis.HUD.lives.bump,
-				sc,
+			local patch = v.cachePatch(scorenum .. string.sub(score,i,i))
+			
+			v.drawScaled(x + prevw - textwidth + 50*FU,
+				y - (patch.height*scale) + 6*FU - (FU/2) - takis.HUD.lives.bump,
+				scale,
 				patch,
 				flags
 			)
-				
-			prevw = $+(patch.width*scale*4/10)
+			
+			prevw = $+(patch.width*scale*8/10)
 		end
 	else
 		--match placements
@@ -2053,13 +2315,12 @@ local function drawlivesarea(v,p)
 			local inlosingplace = isplayerlosing(p)
 			local losing = inlosingplace and (leveltime/4 & 1)
 			local scorenum = "CMBCF"
-			local score = takis.placement
-			score = $..(placetext[takis.placement] or "?")
+			local score = tostring(takis.placement) .. (placetext[takis.placement] or "?")
 			local scale = FU
 			
 			if (gametyperules & GTR_RACE)
 			and circuitmap
-				local maxlaps = CV_FindVar("numlaps").value
+				local maxlaps = cv_numlaps.value
 				if p.laps == maxlaps-1 
 				or (p.pflags & PF_FINISHED)
 				or (p.exiting)
@@ -2069,34 +2330,35 @@ local function drawlivesarea(v,p)
 				scorenum = (top3 and not inlosingplace) and "CMBCF"..placestring[takis.placement] or (losing and "CMBCFR" or "CMBCF")
 			end
 			
-			local prevw
-			if not prevw then prevw = 0 end
-			
+			--TODO: refactor all font drawing? this one in particular likes to lag
 			local textwidth = 0
 			for i = 1,string.len(score)
 				local n = string.sub(score,i,i)
-				local patch = v.cachePatch(scorenum+n)
-				if placetext2[n] ~= nil
-					patch = v.cachePatch(scorenum..placetext2[n])
-				end
+				local patch = v.cachePatch(
+					placetext2[n] ~= nil and (scorenum..placetext2[n])
+					or
+					(scorenum..n)
+				)
 				textwidth = $+(patch.width*scale*4/10)		
 			end
 			
+			local prevw = 0
+			scale = $ / 2
 			for i = 1,string.len(score)
-				local sc = FixedDiv(scale,2*FU)
 				local n = string.sub(score,i,i)
-				local patch = v.cachePatch(scorenum+n)
-				if placetext2[n] ~= nil
-					patch = v.cachePatch(scorenum..placetext2[n])
-				end
-				v.drawScaled(x+prevw-textwidth+50*FU,
-					y-(patch.height*sc)+6*FU-(FU/2)-takis.HUD.lives.bump,
-					sc,
+				local patch = v.cachePatch(
+					placetext2[n] ~= nil and (scorenum..placetext2[n])
+					or
+					(scorenum..n)
+				)
+				v.drawScaled(x + prevw - textwidth + 50*FU,
+					y-(patch.height*scale)+6*FU-(FU/2)-takis.HUD.lives.bump,
+					scale,
 					patch,
 					flags
 				)
-					
-				prevw = $+(patch.width*scale*4/10)
+				
+				prevw = $+(patch.width*scale*8/10)
 			end
 		end
 	end
@@ -2253,8 +2515,7 @@ local function drawlivesarea(v,p)
 			local score = takis.io.loadtries
 			local scale = FU
 			
-			local prevw
-			if not prevw then prevw = 0 end
+			local prevw = 0
 			
 			local textwidth = 0
 			for i = 1,string.len(score)
@@ -2386,6 +2647,7 @@ local function drawlivesarea(v,p)
 	--and not (takis.HUD.lives.tweentic)
 		local openingmenu = false
 		if (takis.c2 or takis.c3) then openingmenu = true end
+		local canshowmenu = not (modeattacking or marathonmode)
 		
 		local fn = min(takis.firenormal,TR)
 		local c2 = min(takis.c2,TR)
@@ -2454,6 +2716,7 @@ local function drawlivesarea(v,p)
 		*/
 		
 		local string = L_FixedDecimal(percent,1).."%"
+		if openingmenu and not canshowmenu then string = '' end
 		v.drawString(
 			x+80*FU+disp,
 			y-13*FU,
@@ -2471,7 +2734,7 @@ local function drawlivesarea(v,p)
 			v.drawString(
 				x+95*FU+disp,
 				y-13*FU,
-				openingmenu and (modeattacking and "Menu disabled" or "Open menu") or "Show lives",
+				openingmenu and (canshowmenu and "Open menu" or "Menu disabled") or "Show lives",
 				(flags &~(V_HUDTRANS|V_HUDTRANSHALF)|V_HUDTRANS|V_ALLOWLOWERCASE),
 				"thin-fixed"
 			)		
@@ -2540,7 +2803,7 @@ local function drawclutches(v,p,cam)
 			
 			local clutchadjust = takis.clutchtime --max(takis.clutchtime - p.cmd.latency,0)
 			
-			if (clutchadjust <= 11)
+			if (clutchadjust <= 12)
 			and (clutchadjust > 0)
 				color = SKINCOLOR_GREEN
 			end
@@ -2555,7 +2818,7 @@ local function drawclutches(v,p,cam)
 			local timer2 = (23-takis.clutchtime)*FU
 			local scale = FU
 			
-			local erm = FixedDiv((timer2),max)
+			local erm = FixedDiv(timer2,max)
 			local width = FixedMul(erm,v.cachePatch(pre.."FILL").width*FU)
 			if width < 0 then
 				width = 0
@@ -2605,14 +2868,49 @@ local function drawclutches(v,p,cam)
 		local color = SKINCOLOR_CRIMSON
 		local pre = "CLTCHMET_"
 		
+		--probably a cutscene
+		if (p.awayviewmobj and p.awayviewtics)
+		and not (takis.in2D)
+			return
+		end
+		
 		--no need to draw any of this if no relevant values are being used
 		if takis.clutchcombo == 0
 		and takis.clutchspamcount == 0
 		and takis.clutchtime == 0
+			/*
+			if p.powers[pw_carry] == CR_PTERABYTE
+				local flip = 1
+				local x, y, scale, nodraw
+				local cutoff = function(y) return false end
+				
+				if cam.chase and not (player.awayviewtics and not takis.in2D)
+					x, y, scale, nodraw = R_GetScreenCoords(v, player, cam, mo)
+					if nodraw then return end
+					
+					scale = $*2
+					if mo.eflags & MFE_VERTICALFLIP
+					and player.pflags & PF_FLIPCAM
+						y = 200*FRACUNIT - $
+					else
+						flip = P_MobjFlip(mo)
+					end
+					scale = FixedMul($,mo.scale)
+				else
+					x, y, scale = 160*FRACUNIT, (100 + bubble.height >> 1)*FRACUNIT, FRACUNIT
+				end
+				v.dr
+				
+				
+			end
+			*/
 			return
 		end
 		
-		if (takis.clutchtime <= 11)
+		--[done]TODO: this is inaccurate? you can still get a good boost
+		--		even if the meter isnt green
+		--giving an extra tic seems to be fine from what i can see
+		if (takis.clutchtime <= 12)
 		and (takis.clutchtime > 0)
 			color = SKINCOLOR_GREEN
 		end
@@ -2649,10 +2947,9 @@ local function drawclutches(v,p,cam)
 			end
 		end
 		
-		local angle = angdiff + ANGLE_90
-		local x = x - P_ReturnThrustX(nil, angle, 40*scale)
-		local y = y - flip*P_ReturnThrustY(nil, angle, 70*scale)
-			
+		x = $ + 40*scale
+		--y = $ - 45*scale*flip
+		
 		if not cutoff(y)
 			if takis.clutchcombo
 				v.drawString(x,y,
@@ -2695,15 +2992,16 @@ local function drawclutches(v,p,cam)
 			end
 			
 			if takis.clutchtime > 0
+				scale = abs($)
 				v.drawScaled(x, y, scale, bubble, V_PERPLAYER|V_HUDTRANS)
 				
 				local max = 23*FU
 				--local timer = ((23-takis.clutchtime) - p.cmd.latency)*FU
-				local timer2 = (23-takis.clutchtime)*FU
+				local timer2 = (23 - takis.clutchtime)*FU
 				
 				--this yellow one is what your timer WOULDVE been!
 				--dont clutch with this one!
-				local erm = FixedDiv((timer2),max)
+				local erm = FixedDiv(timer2,max)
 				local width = v.cachePatch(pre.."FILL").height*FU-FixedMul(erm,v.cachePatch(pre.."FILL").height*FU)
 				if width < 0 then
 					width = 0
@@ -2804,6 +3102,8 @@ end
 
 --COMBO ----------
 
+local cpatch
+local verystodraw = -1
 local function drawmincombo(v,p,maxtime)
 	local takis = p.takistable
 	local me = p.mo
@@ -2926,34 +3226,34 @@ local function drawmincombo(v,p,maxtime)
 
 	if takis.combo.awardable
 	and not takis.combo.dropped
-		--takis.combo.awardable = true
-		
-		local patch = v.cachePatch("FCTOKEN")
+		if not (fctoken and fctoken.valid)
+			fctoken = v.cachePatch("FCTOKEN")
+		end
 		
 		local fs = takis.HUD.flyingscore
-		local x = hfs.scorex*FU-(patch.width*FU/3)
+		local x = hfs.scorex*FU
 		local y = (hfs.scorey+15)*FU
 		
 		if (p.ptsr and p.ptsr.rank)
 		and HAPPY_HOUR.othergt
-			x = $-20*FU
+			y = $+20*FU
 		end
 		local grow = takis.HUD.combo.tokengrow
 		
-		v.drawScaled(x-(grow*25),y-(grow*20),FU/3+grow,
-			patch,
-			V_HUDTRANS|V_SNAPTORIGHT|V_SNAPTOTOP, 
-			v.getColormap(nil, p.skincolor)
+		local offset = sin(FixedAngle(leveltime*3*FU))
+		v.drawScaled(x + (grow*50),
+			y - (grow*15) + offset,
+			FU/2 + grow,
+			fctoken,
+			V_HUDTRANS|V_SNAPTORIGHT|V_SNAPTOTOP
 		)
 	end
 	
 	--this is so um jammer lammy
+	local total_width = (v.width() / v.dupx()) + 1
+	local total_height = (v.height() / v.dupy()) + 1
 	for k,va in pairs(takis.HUD.comboshare)
 		if not va.tics then continue end
-		
-		local total_width = (v.width() / v.dupx()) + 1
-		local total_height = (v.height() / v.dupy()) + 1
-		
 		
 		local x,y = va.x,va.y
 		
@@ -2991,7 +3291,9 @@ local function drawmincombo(v,p,maxtime)
 			ay = 0
 		end
 		
-		local cpatch = v.cachePatch("TAKCOSHARE")
+		if not (cpatch and cpatch.valid)
+			cpatch = v.cachePatch("TAKCOSHARE")
+		end
 		local color = v.getColormap(nil,
 			(leveltime/2 % 2) and SKINCOLOR_GREEN
 			or SKINCOLOR_RED
@@ -3003,6 +3305,7 @@ local function drawmincombo(v,p,maxtime)
 	
 end
 
+local verys = -1
 local function drawcombostuff(v,p,cam)
 
 	if (customhud.CheckType("takis_combometer") != modname) return end
@@ -3020,8 +3323,7 @@ local function drawcombostuff(v,p,cam)
 	local maxtime = TAKIS_MAX_COMBOTIME
 	if (p.ptsr)
 	and (HAPPY_HOUR.othergt)
-		maxtime = p.ptsr.combo_maxtime
-		takis.combo.time = p.ptsr.combo_timeleft
+		return
 	end
 
 	if doihaveminhud
@@ -3078,7 +3380,10 @@ local function drawcombostuff(v,p,cam)
 			prevw = $+v.cachePatch(scorenum+n).width*4/10
 		end
 		
-		local verys = takis.combo.failcount/(#TAKIS_COMBO_RANKS*TAKIS_COMBO_UP)
+		if verys == -1
+			verys = takis.combo.failcount/(#TAKIS_COMBO_RANKS*TAKIS_COMBO_UP)
+		end
+		
 		if verys > 0
 			local verypatch = v.cachePatch("TAKCOVERY")
 			
@@ -3099,6 +3404,16 @@ local function drawcombostuff(v,p,cam)
 			end
 			
 		end
+		
+		if not (takis.combo.count
+		or takis.combo.outrotics)
+			verys = -1
+			verystodraw = -1
+			return
+		end
+	elseif verys
+		verys = -1
+		verystodraw = -1
 	end
 	
 	if takis.combo.count
@@ -3139,7 +3454,7 @@ local function drawcombostuff(v,p,cam)
 		
 		local max = maxtime*FU or 1
 		local erm = FixedDiv((takis.HUD.combo.fillnum),max)
-		local width = FixedMul(erm,v.cachePatch("TAKCOFILL").width*FU)
+		local width = mathmax(FixedMul(erm,v.cachePatch("TAKCOFILL").width*FU), 0)
 		local color
 		if takis.HUD.combo.fillnum <= maxtime*FU/4
 			color = SKINCOLOR_RED
@@ -3155,21 +3470,25 @@ local function drawcombostuff(v,p,cam)
 				color = SKINCOLOR_SUPERSPARK
 			end
 		end
-		if width < 0 then
-			width = 0
+		
+		if not (combo_back and combo_back.valid)
+			combo_back = v.cachePatch("TAKCOBACK")
 		end
-		combopatchx = v.cachePatch("TAKCOFILL").width*FU/2
+		if not (combo_fill and combo_fill.valid)
+			combo_fill = v.cachePatch("TAKCOFILL")
+		end
+		combopatchx = combo_fill.width*FU/2
 		
 		v.drawCropped(backx,backy,comboscale,comboscale,
-			v.cachePatch("TAKCOFILL"),
+			combo_fill,
 			V_HUDTRANS|V_SNAPTOLEFT|V_SNAPTOTOP|V_PERPLAYER, 
 			v.getColormap(nil,color),
 			0,0,
-			width,v.cachePatch("TAKCOFILL").height*FU
+			width,combo_fill.height*FU
 		)
 		
 		v.drawScaled(backx,backy,comboscale,
-			v.cachePatch("TAKCOBACK"),
+			combo_back,
 			V_HUDTRANS|V_SNAPTOLEFT|V_SNAPTOTOP|V_PERPLAYER
 		)
 		
@@ -3232,19 +3551,19 @@ local function drawcombostuff(v,p,cam)
 		local scorenum = "CMBCF"
 		local score = combonum
 		
-		local prevw
-		if not prevw then prevw = 0 end
+		local prevw = 0
 		
 		for i = 1,string.len(score)
 			local n = string.sub(score,i,i)
+			local thispatch = v.cachePatch(scorenum+n)
 			v.drawScaled(backx+FixedMul(75*FU+(prevw*FU),comboscale),
 				backy+5*FU,
 				FixedDiv(comboscale,2*FU),
-				v.cachePatch(scorenum+n),
+				thispatch,
 				V_HUDTRANS|V_SNAPTOLEFT|V_SNAPTOTOP|V_PERPLAYER
 			)
-				
-			prevw = $+v.cachePatch(scorenum+n).width*4/10
+			
+			prevw = $+ thispatch.width*4/10
 		end
 		
 		if takis.combo.cashable
@@ -3260,7 +3579,7 @@ local function drawcombostuff(v,p,cam)
 		local maxvery = 19	
 		
 		local waveforce = FU*2
-		waveforce = $+(FU/50*((takis.combo.verylevel-1)))
+		waveforce = $+(FU/50*((takis.combo.verylevel - 1)))
 		if takis.combo.verylevel > 0
 			for i = 1, takis.combo.verylevel
 				
@@ -3297,53 +3616,37 @@ local function drawcombostuff(v,p,cam)
 
 	if takis.combo.awardable
 	and not takis.combo.dropped
-		--takis.combo.awardable = true
-		
-		local patch = v.cachePatch("FCTOKEN")
+		if not (fctoken and fctoken.valid)
+			fctoken = v.cachePatch("FCTOKEN")
+		end
 		
 		local fs = takis.HUD.flyingscore
-		local x = hfs.scorex*FU-(patch.width*FU/3)
-		local y = (hfs.scorey+20)*FU
+		local x = hfs.scorex*FU
+		local y = (hfs.scorey+15)*FU
 		
 		if (p.ptsr and p.ptsr.rank)
 		and HAPPY_HOUR.othergt
-			x = $-20*FU
+			y = $+20*FU
 		end
 		local grow = takis.HUD.combo.tokengrow
 		
-		v.drawScaled(x-(grow*25),y-(grow*20),FU/3+grow,
-			patch,
-			V_HUDTRANS|V_SNAPTORIGHT|V_SNAPTOTOP, 
-			v.getColormap(nil, p.skincolor)
+		local offset = sin(FixedAngle(leveltime*3*FU))
+		v.drawScaled(x + (grow*50),
+			y - (grow*15) + offset,
+			FU/2 + grow,
+			fctoken,
+			V_HUDTRANS|V_SNAPTORIGHT|V_SNAPTOTOP
 		)
 	end
 	
 	--this is so um jammer lammy
+	local total_width = (v.width() / v.dupx()) + 1
+	local total_height = (v.height() / v.dupy()) + 1
+	
 	for k,va in pairs(takis.HUD.comboshare)
 		if not va.tics then continue end
 		
-		local total_width = (v.width() / v.dupx()) + 1
-		local total_height = (v.height() / v.dupy()) + 1
-		
-		/*
-		v.drawString(
-			160*FU-(total_width*FU/2),
-			((100*FU)-(total_height*FU/2))+takis.HUD.combo.basey,
-			"Combo Share",
-			V_ALLOWLOWERCASE,
-			"fixed"
-		)
-		*/
-		
 		local x,y = va.x,va.y
-		/*
-		if va.tics >= (2*TR+(TR/2))-1
-			x,y = R_GetScreenCoords(v, p, cam, players[va.node].realmo)
-			va.x,va.y = x,y
-			va.startx = x
-			va.starty = y
-		end
-		*/
 		
 		if va.tics <= TR/2
 			--THANKS NICK FOR HELPIN ME WITH THE COORDS!!
@@ -3446,6 +3749,7 @@ local function drawjumpscarelol(v,p)
 	
 end
 
+local pa
 local function drawhappyhour(v,p)
 
 	if (customhud.CheckType("PTSR_itspizzatime") != modname) and (HAPPY_HOUR.othergt) then return end
@@ -3454,108 +3758,91 @@ local function drawhappyhour(v,p)
 		return
 	end
 	
+	if not pa then pa = v.cachePatch end
+	
 	local takis = p.takistable
 	
-	if (HAPPY_HOUR.time) and (HAPPY_HOUR.time <= 5*TR)
+	if (HAPPY_HOUR.time) and (HAPPY_HOUR.time <= 4*TR)
 	and (HAPPY_HOUR.gameover == false)
-		local date = os.date("*t")
+		local date = {
+			hour = 0,
+		}
+		--im guessin this os function is costly
+		if not TAKIS_NET.noeffects
+			date = os.date("*t")
+		end
 		
 		local tics = HAPPY_HOUR.time
-
-		takis.HUD.happyhour.doingit = true
-		
-		local cmap = 0xFF00
-		
-		if tics < 15
-			v.fadeScreen(cmap,tics)
-		elseif ((tics >= 15) and (tics < ((2*TR)+17) ))
-			v.fadeScreen(cmap,16)
-		elseif ((tics >= ((2*TR)+17)) and (tics < 103))
-			v.fadeScreen(cmap,16-(tics-87)) 
-		end
-		if tics < 4*TR
-		and not (p.texttimer < TICRATE/2)
-			if p.texttimer
-			and p.textvar == 1
-				v.drawString(160,
-					52,
-					"GET TO THE GOAL!",
-					V_PERPLAYER|V_GREENMAP,
-					"center"
-				)
-			end
-		end
+		if tics <= 2 then return end
 		
 		local h = takis.HUD.happyhour
 		local y = 40*FU
 		
 		local me = p.realmo
-
-		local back = 4*FU/5
 		
-		local pa = v.cachePatch
+		local shakex,shakey = getdec(v),getdec(v)
+		v.drawScaled(
+			h.its.x + shakex,
+			y + h.its.yadd + shakey,
+			h.its.scale,
+			pa(h.its.patch .. h.its.frame),
+			V_SNAPTOTOP|v.userTransFlag()
+		)
 		
-		if tics > 2
-			local shakex,shakey = happyshakelol(v)
-			v.drawScaled(
-				h.its.x+shakex,
-				y+h.its.yadd+shakey,
-				h.its.scale,
-				pa(h.its.patch..h.its.frame),
-				V_SNAPTOTOP|v.userTransFlag()
-			)
+		local happy = h.happy.patch
+		if date.hour == 6 or date.hour == 18
+			happy = "TAHY_SAD"
+		end
+		
+		shakex,shakey = getdec(v),getdec(v)
+		v.drawScaled(
+			h.happy.x + shakex,
+			y + h.happy.yadd + shakey,
+			h.happy.scale,
+			pa(happy .. h.happy.frame),
+			V_SNAPTOTOP|v.userTransFlag()
+		)
+		
+		shakex,shakey = getdec(v),getdec(v)
+		v.drawScaled(
+			h.hour.x + shakex,
+			y + h.hour.yadd + shakey,
+			h.hour.scale,
+			pa(h.hour.patch .. h.hour.frame),
+			V_SNAPTOTOP|v.userTransFlag()
+		)
+		
+		if tics <= 4 then return end
+		
+		do
+			local pat = SPR2_TRNS
+			local scale = 6*FU/5
+			--if this looks weird, i dont care
+			local frame = skins[p.skin].sprites[SPR2_TRNS].numframes - 1
+			local skin = me.skin or p.skin
+			local hires = skins[skin].highresscale or FU
+			local yadd = 15*FU
 			
-			local happy = h.happy.patch
-			if date.hour == 6 or date.hour == 18
-				happy = "TAHY_SAD"
+			--?
+			if (me and me.valid)
+			and P_IsValidSprite2(me,SPR2_HHF_)
+				pat = SPR2_HHF_
+				scale = 3*FU/5
+				frame = h.face.frame
+				yadd = 0
 			end
 			
-			shakex,shakey = happyshakelol(v)
-			v.drawScaled(
-				h.happy.x+shakex,
-				y+h.happy.yadd+shakey,
-				h.happy.scale,
-				pa(happy..h.happy.frame),
-				V_SNAPTOTOP|v.userTransFlag()
-			)
+			shakex,shakey = getdec(v),getdec(v)
+			shakex,shakey = $1/2, $2/2
 			
-			shakex,shakey = happyshakelol(v)
+			local face = v.getSprite2Patch(p.skin,pat,false,frame,0,h.face.roll)
 			v.drawScaled(
-				h.hour.x+shakex,
-				y+h.hour.yadd+shakey,
-				h.hour.scale,
-				pa(h.hour.patch..h.hour.frame),
-				V_SNAPTOTOP|v.userTransFlag()
+				h.face.x + x + shakex,
+				(130*FU) + h.face.yadd + yadd + shakey,
+				FixedMul(scale,hires),
+				face,
+				v.userTransFlag(), v.getColormap(p.skin,p.skincolor)
 			)
-			if tics > 4
-				local pat = SPR2_TRNS
-				local scale = 6*FU/5
-				--if this looks weird, i dont care
-				local frame = skins[p.skin].sprites[SPR2_TRNS].numframes - 1
-				local skin = me.skin or p.skin
-				local hires = skins[skin].highresscale or FU
-				local yadd = 15*FU
-				
-				--?
-				if (me and me.valid)
-				and P_IsValidSprite2(me,SPR2_HHF_)
-					pat = SPR2_HHF_
-					scale = 3*FU/5
-					frame = h.face.frame
-					yadd = 0
-				end
-				
-				shakex,shakey = happyshakelol(v)
-				shakex,shakey = $1/2, $2/2
-				local face = v.getSprite2Patch(p.skin,pat,false,frame,0,0)
-				v.drawScaled(
-					h.face.x+x+shakex,
-					(130*FU)+h.face.yadd+yadd+shakey,
-					FixedMul(scale,hires),
-					face,
-					v.userTransFlag(), v.getColormap(p.skin,p.skincolor)
-				)
-			end
 		end
 	end
 	
@@ -3611,7 +3898,7 @@ local function drawtelebar(v,p)
 	
 	local back = v.cachePatch(pre.."BACK")
 	local x = 110*FU
-	local y = 190*FU+h.yoffset
+	local y = 190*FU + h.yoffset
 	local scale = FU/2
 	
 	v.drawScaled(
@@ -3640,13 +3927,15 @@ local function drawtelebar(v,p)
 	)
 end
 
+local lapflag_patch_x = 148*FU
+local lapflag_text_x = lapflag_patch_x + 17*FU
 local function drawpizzatips(v,p)
 
 	if (customhud.CheckType("PTSR_tooltips") != modname) return end
 	
-	if not HH_CanDoHappyStuff(p)
-		return
-	end
+	if not HH_CanDoHappyStuff(p) then return end
+	if not (HAPPY_HOUR.othergt and HAPPY_HOUR.happyhour) then return end
+	if p.ptsr == nil then return end
 	
 	local takis = p.takistable
 	local h = takis.HUD.ptsr
@@ -3654,13 +3943,7 @@ local function drawpizzatips(v,p)
 	
 	if (takis.hhexiting) then return end
 	
-	if not (HAPPY_HOUR.othergt and HAPPY_HOUR.happyhour)
-		return
-	end
-	
 	local tics = HAPPY_HOUR.time
-	
-	if p.ptsr == nil then return end
 	
 	local text,num = getlaptext(p)
 	local exitingCount, playerCount = PTSR_COUNT()
@@ -3679,20 +3962,25 @@ local function drawpizzatips(v,p)
 	end
 	
 	if tics > 3
-		h.xoffset = 0
-		if num ~= 'dontdraw'
-		and not p.spectator
-			h.xoffset = 31
-			
-			v.drawScaled(65*FU+(h.xoffset*FU),170*FU+(h.yoffset),3*FU/5,v.cachePatch("TA_LAPFLAG"),V_HUDTRANS|V_SNAPTOBOTTOM)
-			--v.drawString((85+h.xoffset)*FU,(160)*FU+(h.yoffset),text,V_ALLOWLOWERCASE|V_HUDTRANS|V_SNAPTOBOTTOM|V_RETURN8,"thin-fixed-center")
-
-			v.drawString((85+h.xoffset)*FU,(177)*FU+(h.yoffset),num,V_PURPLEMAP|V_ALLOWLOWERCASE|V_HUDTRANS|V_SNAPTOBOTTOM|V_RETURN8,"fixed-center")
-		end
+		hh_hud.xoffset = 0
 		
-		if playerCount == 1
-			v.drawString((85+h.xoffset)*FU,(160-16)*FU+(h.yoffset),"\x88".."Exercise",V_ALLOWLOWERCASE|V_HUDTRANS|V_SNAPTOBOTTOM|V_RETURN8,"thin-fixed-center")
-			v.drawString((85+h.xoffset)*FU,(160-8)*FU+(h.yoffset),"\x88".."Mode",V_ALLOWLOWERCASE|V_HUDTRANS|V_SNAPTOBOTTOM|V_RETURN8,"thin-fixed-center")
+		if num ~= 'dontdraw'
+		and not (p.spectator or doihaveminhud)
+			hh_hud.xoffset = 31*FU
+			
+			v.drawScaled(65*FU + hh_hud.xoffset,
+				170*FU + h.yoffset,
+				3*FU/5,
+				v.cachePatch("TA_LAPFLAG"),
+				V_HUDTRANS|V_SNAPTOBOTTOM
+			)
+			
+			v.drawString(85*FU + hh_hud.xoffset,
+				177*FU + h.yoffset,
+				num,
+				V_YELLOWMAP|V_ALLOWLOWERCASE|V_HUDTRANS|V_SNAPTOBOTTOM|V_RETURN8,
+				"fixed-center"
+			)
 		end
 		
 	end
@@ -3709,10 +3997,22 @@ local function drawpizzatips(v,p)
 		*/
 		drawtelebar(v,p)
 	else
+		--this is all just ptsr code lollololol
 		local gm_metadata = PTSR.currentModeMetadata()
-		local lapflag_patch_x = 148*FU
-		local lapflag_text_x = lapflag_patch_x + 17*FU
 		local ese = 160*FU+(h.yoffset)
+		
+		if doihaveminhud
+			local lapflag_name = "PTSR_LAPFLAG"
+			lapflag_name = $ .. "_A" .. tostring((leveltime/2)%12)
+			local lapflag_patch = v.cachePatch(lapflag_name)
+			local lapflag_patch_x = 148*FU
+			local lapflag_text_x = lapflag_patch_x + 17*FU
+			
+			-- Lap Count Flag Graphic
+			v.drawScaled(lapflag_patch_x, ese-(FU*12), FU/2, lapflag_patch, V_PERPLAYER|V_SNAPTOBOTTOM)
+			
+			customhud.CustomFontString(v, 165*FU, ese-(FU*6), tostring(p.ptsr.laps), "SMNPT", V_PERPLAYER|V_SNAPTOBOTTOM, "center", FU/2, SKINCOLOR_YELLOW)
+		end
 		
 		if gm_metadata.core_endurance
 			-- Difficulty
@@ -3736,82 +4036,74 @@ local function drawpizzatips(v,p)
 	end
 end
 
+local font_properties = {
+	font = TAKIS_HAPPYHOURFONT,
+	flags = (V_SNAPTOBOTTOM|V_HUDTRANS),
+	align = 'left',
+	scale = 4*FU/5,
+	fixed = true
+}
+local function font_getwidth(v,str,scale)
+	--this should be monospaced
+	--"0"
+	local w = v.cachePatch(TAKIS_HAPPYHOURFONT.."048").width
+	
+	return (w * str:len())*scale
+end
+
 local function hhtimerbase(v,p)
-	if not HAPPY_HOUR.happyhour
-		return
-	end
+	if not HAPPY_HOUR.happyhour then return end
+	if not HAPPY_HOUR.timelimit then return end
+	if HAPPY_HOUR.time < 2 return end
 	
-	if not HAPPY_HOUR.timelimit
-		return
-	end
-	
-	if HAPPY_HOUR.time < 2
-		return
-	end
-	
-	local tics = HAPPY_HOUR.timeleft
+	local tics = HAPPY_HOUR.timeleft or 0
 	
 	local takis = p.takistable
 	
-	if tics == nil
-		tics = 0
-	end
-	
-	local min = tics/(60*TR) --G_TicsToMinutes(tics,true)
+	local min = G_TicsToMinutes(tics,true)
 	local sec = G_TicsToSeconds(tics)
 	local cen = G_TicsToCentiseconds(tics)
-	local spad,cpad,extrastring = '','',''
 	
-	--paddgin!!
-	if (sec < 10) then spad = '0' end
-	if (cen < 10) then cpad = '0' end
+	if (sec < 10) then sec = "0"..$ end
+	if (cen < 10) then cen = "0"..$ end
 	
-	local timertime = min..":"..spad..sec
-	extrastring = "."..cpad..cen 
-	if not (TAKIS_DEBUGFLAG & DEBUG_HAPPYHOUR)
-		extrastring = ''
+	local timertime = min..":"..sec
+	if (TAKIS_DEBUGFLAG & DEBUG_HAPPYHOUR)
+		timertime = $..("."..cen)
 	end
-	
-	local string = timertime..extrastring
 	
 	local h = takis.HUD.ptsr
-		
-	local frame = ((5*leveltime/6)%14)
-	local patch
-	/*
-	local trig = HAPPY_HOUR.trigger
-	if (trig and trig.valid)
-	and (trig.type == MT_HHTRIGGER)
-		patch = v.getSpritePatch(SPR_HHT_,trig.frame,0)
-	else
-	*/
-	patch = v.cachePatch("TAHHS"..frame)
 	
-	if not (HAPPY_HOUR.othergt and gametype == GT_PTSPICER)
-	or (p.spectator)
-		h.xoffset = (-GetInternalFontWidth(tostring(string),TAKIS_HAPPYHOURFONT)-30)/10
-	end
+	local frame = ((5*leveltime/6)%14)
+	local patch = v.cachePatch("TAHHS"..frame)
 	
 	if not (takis.inNIGHTSMode)
-		v.drawScaled(110*FU+(h.xoffset*FU),168*FU+(h.yoffset),FU,patch,V_HUDTRANS|V_SNAPTOBOTTOM)
+		if not doihaveminhud
+			v.drawScaled(110*FU + hh_hud.xoffset,
+				168*FU + h.yoffset, FU,
+				patch,
+				V_HUDTRANS|V_SNAPTOBOTTOM
+			)
+		end
+		
+		local text_x = 150*FU + hh_hud.xoffset
+		if doihaveminhud
+			text_x = 160*FU - font_getwidth(v,tostring(timertime), font_properties.scale)/2
+		end
 		
 		if not (HAPPY_HOUR.overtime)
 			TakisDrawPatchedText(v,
-				(150+(h.xoffset))*FU,
-				173*FU+(h.yoffset),
-				tostring(string),
-				{
-					font = TAKIS_HAPPYHOURFONT,
-					flags = (V_SNAPTOBOTTOM|V_HUDTRANS),
-					align = 'left',
-					scale = 4*FU/5,
-					fixed = true
-				}
+				text_x,
+				173*FU + h.yoffset,
+				tostring(timertime),
+				font_properties
 			)
 		else
-			local x,y = happyshakelol(v)
+			local x,y = getdec(v),getdec(v)
 			v.drawScaled(
-				(150+h.xoffset)*FU+x,173*FU+h.yoffset+y,4*FU/5,
+				text_x + x,
+				173*FU + h.yoffset + y,
+				4*FU/5,
 				v.cachePatch(TAKIS_HAPPYHOURFONT.."OT"),
 				V_SNAPTOBOTTOM|V_HUDTRANS
 			)
@@ -3819,32 +4111,24 @@ local function hhtimerbase(v,p)
 	else
 		if (p.exiting) then return end
 		
-		v.drawScaled(100*FU,10*FU-(h.yoffset),
-			FU,v.cachePatch("TAHHS"..frame),
+		v.drawScaled(100*FU, 10*FU - h.yoffset,
+			FU,patch,
 			V_HUDTRANS|V_SNAPTOTOP
 		)
-	
 	end
 
 end
 
 local function drawpizzatimer(v,p)
-
 	if (customhud.CheckType("PTSR_bar") != modname) return end
-	
-	if not HH_CanDoHappyStuff(p)
-		return
-	end
+	if not HH_CanDoHappyStuff(p) then return end
 	
 	hhtimerbase(v,p)
 end
 
 local function drawhappytime(v,p)
 	if (customhud.CheckType("takis_happyhourtime") != modname) return end
-	
-	if HAPPY_HOUR.othergt
-		return
-	end
+	if HAPPY_HOUR.othergt then return end
 	
 	hhtimerbase(v,p)
 end
@@ -3875,6 +4159,8 @@ local function drawpizzaranks(v,p)
 	
 	if gametype ~= GT_PTSPICER then return end
 	if p.pizzaface then return end
+	if p.ptsr == nil then return end
+	if (p.ptsr.pizzaface) then return end
 	
 	if (PTSR)
 		if PTSR.intermission_tics
@@ -3886,22 +4172,26 @@ local function drawpizzaranks(v,p)
 	
 	local takis = p.takistable
 	local h = takis.HUD.rank
-	if p.ptsr == nil then return end
 	
 	local patch = v.cachePatch("HUDRANK"..p.ptsr.rank)
 	
 	local fs = takis.HUD.flyingscore
 	local x = hfs.scorex*FU-(patch.width*FU/3)
 	local y = (hfs.scorey+20)*FU
+	/*
+	--?? no reason to move this down
 	if doihaveminhud
 		y = (hfs.scorey+15)*FU
 	end
-		
+	*/
+	
 	if (p.ptsr and p.ptsr.rank)
 		v.drawScaled(x-(h.grow*25),y-(h.grow*20),FU/3+h.grow,
 			patch,
 			V_HUDTRANS|V_SNAPTORIGHT|V_SNAPTOTOP
 		)
+		if (h.score == 0) then return end
+		
 		if h.percent
 		and (p.ptsr.rank ~= "P")
 			--thanks jisk for the help lol
@@ -3915,16 +4205,17 @@ local function drawpizzaranks(v,p)
 			local max = h.percent
 			local erm = FixedDiv((h.score),max)
 			
-			local scale2 = rankheights[p.ptsr.rank]-(FixedMul(erm,rankheights[p.ptsr.rank]))
+			local this_height = rankheights[p.ptsr.rank]
+			local scale2 = this_height-(FixedMul(erm,this_height))
 			
  			if scale2 < 0 then scale2 = FU end
 			
-			v.drawCropped(x,y+(scale2/3),FU/3,FU/3,
+			v.drawCropped(x,y + (scale2/3), FU/3, FU/3,
 				v.cachePatch("RANKFILL"..p.ptsr.rank),
 				V_HUDTRANS|V_SNAPTORIGHT|V_SNAPTOTOP, 
-				v.getColormap(nil, nil),
+				nil,
 				0,scale2,
-				rankwidths[p.ptsr.rank],rankheights[p.ptsr.rank]
+				rankwidths[p.ptsr.rank], this_height
 			)
 			
 		end
@@ -3932,6 +4223,18 @@ local function drawpizzaranks(v,p)
 
 end
 
+--@button: GC_*
+local function getButtonName(button, fallback)
+	local kn_p,kn_s = input.gameControlToKeyNum(button)
+	local name_p = input.keyNumToName(kn_p)
+	local name_s = input.keyNumToName(kn_s)
+	
+	if name_p == "KEY0" then name_p = fallback end
+	if name_s == "KEY0" then name_s = nil end
+	return name_p,name_s
+end
+
+--apologies for the god awful rendering code
 local function drawtauntmenu(v,p)
 
 	if (customhud.CheckType("takis_tauntmenu") != modname) return end
@@ -3978,8 +4281,7 @@ local function drawtauntmenu(v,p)
 		108*FU+yadd,
 		FU/2,
 		v.cachePatch("TAUNTBACK"),
-		V_30TRANS,
-		v.getColormap(nil, SKINCOLOR_BLACK)
+		V_50TRANS
 	)
 	v.drawString(15*FU,
 		(75*FU)+yadd,
@@ -4001,7 +4303,7 @@ local function drawtauntmenu(v,p)
 	)
 	v.drawString(305*FU,
 		(86*FU)+yadd,
-		"Quick Taunt: TF+#+C2/C3",
+		"Set Quick Taunt: TF+#+C2/C3",
 		V_ALLOWLOWERCASE,
 		"small-fixed-right"
 	)
@@ -4020,7 +4322,13 @@ local function drawtauntmenu(v,p)
 	
 	local ydisp = 25*FU
 	for i = 1, 7 --#takis.tauntmenu.list
-		v.drawScaled((20+(35*i))*FU,103*FU+yadd+ydisp,FU/2,v.cachePatch("TAUNTCELL"),V_10TRANS,v.getColormap(nil, SKINCOLOR_BLACK))
+		v.drawScaled((
+			20+(35*i))*FU,
+			103*FU+yadd+ydisp,
+			FU/2,
+			v.cachePatch("TAUNTCELL"),
+			V_60TRANS
+		)
 		local name = takis.tauntmenu.list[i]
 		--local xoffset = takis.tauntmenu.xoffsets[i] or 0
 		local showicon = true
@@ -4043,7 +4351,14 @@ local function drawtauntmenu(v,p)
 		
 		if (i == takis.tauntmenu.cursor)
 		and (takis.io.tmcursorstyle == 2)
-			v.drawScaled((20+(35*i))*FU,103*FU+yadd+ydisp,(FU*6/10),v.cachePatch("TAUNTCUR"),0,v.getColormap(nil, SKINCOLOR_SUPERGOLD4))
+			v.drawScaled(
+				(20+(35*i))*FU,
+				103*FU + yadd + ydisp,
+				(FU*6/10),
+				v.cachePatch("TAUNTCUR"),
+				0,
+				v.getColormap(nil, SKINCOLOR_SUPERGOLD4)
+			)
 		end
 		
 		if showicon
@@ -4079,8 +4394,10 @@ local function drawtauntmenu(v,p)
 		end
 		
 		if (takis.io.tmcursorstyle == 1)
+			local buttonname,sec = getButtonName(GC_WEPSLOT1 + (i-1), i)
 			v.drawString( (20+(35*i))*FU,(135*FU)+yadd+ydisp,
-				i,trans|V_ALLOWLOWERCASE,
+				((leveltime/TICRATE) & 1) and buttonname or (sec ~= nil and sec or buttonname),
+				trans,
 				"small-fixed-center"
 			)
 		end
@@ -4156,8 +4473,15 @@ local function drawcosmenu(v,p)
 	local menu = takis.cosmenu
 	local page = TAKIS_MENU.entries[menu.page]
 	
+	if page == nil then return end
+	
 	local function happyshakelol(v,pos,evenless)
 		pos = $ or 0
+		
+		local oncur = 0
+		if pos-1 == menu.y then oncur = FU end
+		if oncur == 0 then return 0,0 end
+		
 		local s = 5
 		local shakex,shakey = v.RandomFixed()/2,v.RandomFixed()/2
 		
@@ -4169,12 +4493,9 @@ local function drawcosmenu(v,p)
 		if d2 == 0
 			d2 = v.RandomRange(-1,1)
 		end
-
+		
 		shakex = $*s*d1
 		shakey = $*s*d2
-		
-		local oncur = 0
-		if pos-1 == takis.cosmenu.y then oncur = FU end
 		
 		shakex,shakey = FixedDiv($1,2*FU),FixedDiv($2,2*FU)
 		shakex,shakey = FixedMul($1,oncur),FixedMul($2,oncur)
@@ -4216,6 +4537,11 @@ local function drawcosmenu(v,p)
 	local bgyoff = (leveltime*5000)%(bgp.height*bgscale)
 	
 	-- +1 for scrolling
+	/*
+	setinterp(v,true)
+	setlatch(v,true)
+	v.drawScaled(bgxoff,bgyoff,bgscale,v.cachePatch("TA_NULL"),bgflags)
+	*/
 	for i = 0,bgmaxi
 		for j = 0,bgmaxj
 			local x = (bgp.width*bgscale*i)
@@ -4236,6 +4562,8 @@ local function drawcosmenu(v,p)
 			*/
 		end
 	end
+	--setlatch(v,false)
+	--setinterp(v,false)
 	
 	v.drawScaled((300-pos.x)*FU,pos.y*FU,(FU/2)+(FU/12),
 		v.cachePatch("TB_C1"),
@@ -4267,28 +4595,45 @@ local function drawcosmenu(v,p)
 	end
 	
 	--draw title
-	v.drawString(pos.x,pos.y,
-		page.title.."\x80 ("..tostring(menu.page+1).."/"..tostring(#TAKIS_MENU.entries+1)..")",
-		V_SNAPTOLEFT|V_SNAPTOTOP|V_YELLOWMAP|V_ALLOWLOWERCASE,
-		"left"
-	)
+	do
+		local titlestring = page.title.."\x80 ("..tostring(menu.page+1).."/"..tostring(#TAKIS_MENU.entries+1)..")"
+		local titlewidth = v.stringWidth(titlestring,0,"normal")
+		v.drawString(pos.x,pos.y,
+			titlestring,
+			V_SNAPTOLEFT|V_SNAPTOTOP|V_YELLOWMAP|V_ALLOWLOWERCASE,
+			"left"
+		)
+		v.drawFill(pos.x,
+			pos.y + 9,
+			titlewidth + 1,
+			2,
+			26|V_SNAPTOLEFT|V_SNAPTOTOP
+		)
+		v.drawFill(pos.x,
+			pos.y + 9,
+			titlewidth,
+			1,
+			73|V_SNAPTOLEFT|V_SNAPTOTOP
+		)
+	end
 	
 	local longestwidth = 0
 	local lowestheight = ((100*FU)+(total_height*FU/2))-(60*FU)
 	local lowestiter = 0
 	local alreadysetwrap = false
+	local indexsub = 0
 	
 	--the TEXT.
 	local lastx = pos.x
 	for i = 1,#page.text
 		shakex,shakey = happyshakelol(v,i)
-		if not ((menu.page == 1) or (menu.page == 3))
+		if not ((menu.page == TAKIS_MENU.linpage) or (menu.page == TAKIS_MENU.achpage))
 			
 			--handles text wrapping if it goes too close to the
 			--bottom of the screen
 			--ONLY WRAPS ONCE so try not to use so many entries :)
 			local txtlength = 0
-			local texty = pos.y*FU+10*FU*i
+			local texty = pos.y*FU+4*FU + (10*i*FU)
 			--absolute coords on screen
 			local absy = ((100*FU)-(total_height*FU/2))+texty
 			--check bottom of string (+8)
@@ -4300,17 +4645,51 @@ local function drawcosmenu(v,p)
 				end
 				if not alreadysetwrap
 					pos.x = $+(longestwidth/FU)+10
+					longestwidth = 0
 				end
-				texty = pos.y*FU+10*FU*((i-lowestiter)+1)
+				texty = pos.y*FU+4*FU + (10*FU*((i-lowestiter)+1))
 				alreadysetwrap = true
 			end
 			
-			if i-1 == takis.cosmenu.y
+			if page.text[i] == ''
+				--values here are treated like headers
+				local headerspace = 0
+				if (page.values ~= nil)
+				and (#page.values)
+				and (page.values[i] ~= nil)
+					
+					--except if both TEXT and VALUE are blank strings,
+					--treat it as spacing rather than a divider
+					if page.values[i] == "" then continue end
+					
+					headerspace = v.stringWidth(page.values[i].." ",0,"thin")
+					v.drawString(pos.x*FU, texty,
+						page.values[i],
+						V_SNAPTOLEFT|V_SNAPTOTOP|V_ALLOWLOWERCASE|V_YELLOWMAP,
+						"thin-fixed"
+					)
+				end
+				
+				v.drawFill(pos.x + headerspace,
+					(texty/FU) + 3,
+					max((longestwidth/FU)+1,121) - headerspace,
+					2,
+					26|V_SNAPTOLEFT|V_SNAPTOTOP
+				)
+				v.drawFill(pos.x + headerspace,
+					(texty/FU) + 3,
+					max(longestwidth/FU,120) - headerspace,
+					1,
+					73|V_SNAPTOLEFT|V_SNAPTOTOP
+				)
+				continue
+			end
+			
+			if i-1 == menu.y
 				v.drawScaled(pos.x*FU,texty,FU,
 					v.cachePatch("TA_MENUTXTCUR"),
 					V_SNAPTOLEFT|V_SNAPTOTOP,
 					v.getColormap(nil,ColorOpposite(pagecolor),nil)
-					--this breaks in 2.2.14 but its whatever
 				)
 			end
 			
@@ -4426,19 +4805,19 @@ local function drawcosmenu(v,p)
 			end
 		--achs & drivers page
 		else
-			if menu.page == 3
-				local player = players[takis.cosmenu.linnode]
+			if menu.page == TAKIS_MENU.linpage
+				local player = players[menu.linnode]
 				
 				local license = player.takistable.license
 				
 				if not All7Emeralds(emeralds)
 				and not license.haslicense
-					v.drawString(pos.x*FU,pos.y*FU+10*FU,
+					v.drawString(pos.x*FU,pos.y*FU+14*FU,
 						"Hmm... Nothing here yet.",
 						V_SNAPTOLEFT|V_SNAPTOTOP|V_ALLOWLOWERCASE,
 						"thin-fixed"
 					)
-					v.drawString(pos.x*FU,pos.y*FU+18*FU,
+					v.drawString(pos.x*FU,pos.y*FU+22*FU,
 						"Come back after getting all the spirits.",
 						V_SNAPTOLEFT|V_SNAPTOTOP|V_ALLOWLOWERCASE,
 						"thin-fixed"
@@ -4446,19 +4825,19 @@ local function drawcosmenu(v,p)
 				else
 					
 					if not license.haslicense
-						v.drawString(pos.x*FU,pos.y*FU+11*FU,
+						v.drawString(pos.x*FU,(pos.y+15)*FU,
 							"Order in a kart by holding C3!",
 							V_SNAPTOLEFT|V_SNAPTOTOP|V_ALLOWLOWERCASE,
 							"thin-fixed"
 						)
 					else
-						v.drawString(pos.x*FU,pos.y*FU+10*FU+(v.cachePatch("TA_LICENSE").height*FU),
+						v.drawString(pos.x*FU,(pos.y+14)*FU+(v.cachePatch("TA_LICENSE").height*FU),
 							"[Jump] - Change photo",
 							V_SNAPTOLEFT|V_SNAPTOTOP|V_ALLOWLOWERCASE,
 							"thin-fixed"
 						)
 						
-						v.drawScaled(pos.x*FU,(pos.y+10)*FU,FU,
+						v.drawScaled(pos.x*FU,(pos.y+14)*FU,FU,
 							v.cachePatch("TA_LICENSE"),
 							V_SNAPTOLEFT|V_SNAPTOTOP,
 							v.getColormap(nil,ColorOpposite(player.skincolor),
@@ -4467,18 +4846,18 @@ local function drawcosmenu(v,p)
 						)
 						
 						do
-							v.drawScaled(pos.x*FU,(pos.y+10)*FU,FU,
+							v.drawScaled(pos.x*FU,(pos.y+14)*FU,FU,
 								v.cachePatch(TAKIS_MUGSHOTS[license.mugshot].patch),
 								V_SNAPTOLEFT|V_SNAPTOTOP,
 								v.getColormap(nil,player.skincolor)
 							)
 							
 							if takis.license.mugtime
-								v.drawScaled(pos.x*FU+FU,(pos.y+88)*FU,FU,
+								v.drawScaled(pos.x*FU+FU,(pos.y+92)*FU,FU,
 									v.cachePatch("TA_LICENSECR"),
 									V_SNAPTOLEFT|V_SNAPTOTOP|V_50TRANS
 								)
-								v.drawString(pos.x*FU+FU,(pos.y+89)*FU,
+								v.drawString(pos.x*FU+FU,(pos.y+93)*FU,
 									TAKIS_MUGSHOTS[license.mugshot].credit or "No credit",
 									V_YELLOWMAP|V_SNAPTOLEFT|V_SNAPTOTOP|V_ALLOWLOWERCASE,
 									"thin-fixed"
@@ -4492,7 +4871,7 @@ local function drawcosmenu(v,p)
 								local flags = (i ~= license.mugshot) and V_50TRANS or 0
 								local color = (i == license.mugshot) and SKINCOLOR_YELLOW or SKINCOLOR_BLACK
 								v.drawScaled(pos.x*FU+swid,
-									pos.y*FU+14*FU+(v.cachePatch("TA_LICENSE").height*FU),
+									(pos.y+18)*FU+(v.cachePatch("TA_LICENSE").height*FU),
 									FU,
 									v.cachePatch("TA_LIVESFILL_BALL"),
 									V_SNAPTOLEFT|V_SNAPTOTOP|flags,
@@ -4502,22 +4881,22 @@ local function drawcosmenu(v,p)
 							end
 						end
 						
-						v.drawString((pos.x+85)*FU,pos.y*FU+60*FU,
+						v.drawString((pos.x+85)*FU,(pos.y*60)*FU,
 							"People ran over: "..license.ranover,
 							V_SNAPTOLEFT|V_SNAPTOTOP|V_ALLOWLOWERCASE|V_INVERTMAP,
 							"thin-fixed"
 						)
-						v.drawString((pos.x+85)*FU,pos.y*FU+70*FU,
+						v.drawString((pos.x+85)*FU,(pos.y+70)*FU,
 							"Fracs driven: "..license.miles.." fu",
 							V_SNAPTOLEFT|V_SNAPTOTOP|V_ALLOWLOWERCASE|V_INVERTMAP,
 							"thin-fixed"
 						)
-						v.drawString((pos.x+85)*FU,pos.y*FU+80*FU,
+						v.drawString((pos.x+85)*FU,(pos.y+80)*FU,
 							"Crashes: "..license.crashes,
 							V_SNAPTOLEFT|V_SNAPTOTOP|V_ALLOWLOWERCASE|V_INVERTMAP,
 							"thin-fixed"
 						)
-						v.drawString((pos.x+85)*FU,pos.y*FU+90*FU,
+						v.drawString((pos.x+85)*FU,(pos.y+90)*FU,
 							"Wall bumps: "..license.bumps,
 							V_SNAPTOLEFT|V_SNAPTOTOP|V_ALLOWLOWERCASE|V_INVERTMAP,
 							"thin-fixed"
@@ -4537,7 +4916,7 @@ local function drawcosmenu(v,p)
 					end
 					
 				end
-			else
+			elseif menu.page == TAKIS_MENU.achpage
 				local maxach = 16
 				local number = consoleplayer.takistable.achfile
 				for i = 0,maxach-1
@@ -4556,7 +4935,7 @@ local function drawcosmenu(v,p)
 					end
 					
 					local x = pos.x*FU+((140*FU)*(i%2))
-					local y = pos.y*FU+10*FU+(17*FU*(i/2))
+					local y = pos.y*FU+14*FU+(17*FU*(i/2))
 					
 					if ach == nil
 						local icon = v.cachePatch("ACH_INVALID")
@@ -4599,7 +4978,7 @@ local function drawcosmenu(v,p)
 				if not (TAKIS_NET.usedcheats)
 					--draw a bigger version so you can see the icon
 					local x = pos.x*FU
-					local y = pos.y*FU+10*FU+(17*FU*((maxach+1)/2))
+					local y = pos.y*FU+14*FU+(17*FU*((maxach+1)/2))
 					
 					local t = TAKIS_ACHIEVEMENTINFO
 					local num,num2 = menu.achcur,menu.achcur
@@ -4611,7 +4990,7 @@ local function drawcosmenu(v,p)
 					end
 					
 					local curx = pos.x*FU+((140*FU)*(num2%2))
-					local cury = pos.y*FU+10*FU+(17*FU*(num2/2))
+					local cury = pos.y*FU+14*FU+(17*FU*(num2/2))
 					v.drawScaled(curx,cury,FU,
 						v.cachePatch("TA_MENUACHCUR"),
 						V_SNAPTOLEFT|V_SNAPTOTOP,
@@ -4702,7 +5081,7 @@ local function drawcosmenu(v,p)
 					end
 				else
 					local x = pos.x*FU
-					local y = pos.y*FU+10*FU+(17*FU*((NUMACHIEVEMENTS+1)/2))				
+					local y = pos.y*FU+14*FU+(17*FU*((NUMACHIEVEMENTS+1)/2))				
 					
 					v.drawString(x,y,
 						TAKIS_NET.noachs and "Achievements have been disabled by the server."
@@ -4832,6 +5211,11 @@ local function drawbonuses(v,p)
 	
 	local takis = p.takistable
 	
+	if p.takistable.inNIGHTSMode
+	or (TAKIS_NET.inspecialstage)
+		return
+	end
+	
 	/*
 	local HUD = takis.HUD
 	local me = p.mo
@@ -4884,7 +5268,7 @@ local function drawbonuses(v,p)
 		
 		v.drawString(hfs.scorex*FU + tween,
 			va.ypos,
-			va.text.."\x80 - "..va.score.."+",
+			(va.text ~= nil and (va.text.."\x80 - ") or '')..(va.scoremap or '')..abs(va.score)..(va.score < 0 and "-" or "+"),
 			hfs.scores|V_ALLOWLOWERCASE|V_HUDTRANS,
 			"thin-fixed"..snap
 		)
@@ -5185,6 +5569,8 @@ local function drawbosstitles(v,p)
 			v.drawString(160,190,G_BuildMapTitle(gamemap),V_YELLOWMAP|V_SNAPTOBOTTOM|V_ALLOWLOWERCASE|trans,"thin-center")
 		end
 	end
+	
+	V_CARDTRANS = v.userTransFlag()
 	
 end
 
@@ -6182,7 +6568,7 @@ local function drawkartmeters(v,p)
 	
 	kartspeedometer(v,p,takis,car,x-3*FU)
 	kartfuelometer(v,p,takis,car,x-3*FU)
-		
+	
 end
 
 
@@ -6279,7 +6665,7 @@ local function drawlapanim(v,p)
 end
 
 local function drawracelaps(v,p)
-	if (customhud.CheckType("takis_racelaps") != modname) return end	
+	if (customhud.CheckType("textspectator") != modname) return end	
 	
 	if (skins[p.skin].name ~= TAKIS_SKIN)
 		return
@@ -6307,7 +6693,7 @@ local function drawracelaps(v,p)
 		"thin-fixed-center"
 	)
 	
-	local maxlaps = CV_FindVar("numlaps").value
+	local maxlaps = cv_numlaps.value
 	if p.laps ~= maxlaps
 		local map = (p.laps == maxlaps-1 
 			and leveltime/4 & 1 
@@ -6346,7 +6732,6 @@ local numtotrans = {
 	[0] = 0,
 }
 
---rsneo
 local function drawviewmodel(v,p,cam)
 	if (customhud.CheckType("takis_viewmodel") != modname) return end	
 	
@@ -6356,20 +6741,19 @@ local function drawviewmodel(v,p,cam)
 	end
 	*/
 	
+	if splitscreen then return end
+	if cam.chase then return end
+	if p.spectator then return end
+	
 	local takis = p.takistable
 	local me = p.realmo	
 	
 	if not (me and me.valid) then return end
 	
-	if cam.chase
-		return
-	end
-	
 	if (p.awayviewtics and not (takis.in2D))
 		return
 	end
 	
-	if p.spectator then return end
 	
 	if (p.inkart)
 	and (me.tracer and me.tracer.valid)
@@ -6423,7 +6807,6 @@ local function drawviewmodel(v,p,cam)
 			cmap = v.getColormap(TC_RAINBOW,TakisKart_DriftColor(TakisKart_DriftLevel(car.stats,car.driftspark)))
 		end
 		
-		
 		if not splitscreen
 			v.drawStretched(x,y,
 				me.spritexscale,me.spriteyscale,
@@ -6458,17 +6841,35 @@ local function drawviewmodel(v,p,cam)
 		return
 	end
 	
+	if not (takis.HUD.viewmodel.drawit)
+		return
+	end
+	
+	local style = takis.HUD.viewmodel.style
+	
+	--rsneo has its own
+	if RingSlinger and (style & VIEWSTYLE_SLINGER) then return end
+	
 	local col = v.getColormap((me.colorized and TC_RAINBOW or TC_DEFAULT), me.color)
 	local x, y
-	if (takis.transfo & TRANSFO_SHOTGUN)
 	
+	/*
+	local haveshotgun = (takis.transfo & TRANSFO_SHOTGUN)
+	if takis.inSaxaMM
+	and p.mm
+	and p.mm.inventory.items[p.mm.inventory.cur_sel] ~= nil
+	and p.mm.inventory.items[p.mm.inventory.cur_sel].id == "gun"
+		haveshotgun = true
+	end
+	
+	if haveshotgun
+		
 		local framenum = (takis.HUD.viewmodel.frameinc/4)+1
 		local patch = v.cachePatch("TA_VIEW_"..framenum)
 		local scale = FU
 		
 		local offsety = takis.HUD.viewmodel.boby
 		offsety = max($,-18*FU)
-		/*
 		local offsetx = takis.HUD.viewmodel.bobx
 		
 		do
@@ -6494,9 +6895,7 @@ local function drawviewmodel(v,p,cam)
 		end
 		viewingangles[p] = p.cmd.angleturn << 16
 		aimingangles[p] = p.cmd.aiming
-		*/
-		
-		x = 32*FU + takis.HUD.viewmodel.bobx
+		x = 32*FU + bobx
 		y = 48*FU + offsety 
 		
 		if not splitscreen
@@ -6536,61 +6935,185 @@ local function drawviewmodel(v,p,cam)
 			)
 		end
 	else
-		if not (G_RingSlingerGametype()
-		or takis.inSRBZ
-		or p.powers[pw_shield] & SH_FIREFLOWER
-		or (takis.transfo & TRANSFO_FIREASS))
-			return
+	*/
+	
+	/*
+	local currentweapon = takis.currentweapon
+	if (takis.weapondelaytics and takis.HUD.viewmodel.swipe)
+		currentweapon = "FIRE"
+	end
+	
+	if (style & (VIEWSTYLE_SLINGER|VIEWSTYLE_CONSUMABLE))
+		patch = 
+	elseif (style & VIEWSTYLE_DOOM)
+	
+	end
+	*/
+	-- "TA_VIEWR_"..currentweapon
+	local patch = v.cachePatch(takis.HUD.viewmodel.weaponname)
+	
+	local scale = FU
+	local snapping = ((style & VIEWSTYLE_DOOM == 0) and V_SNAPTORIGHT or 0)|V_SNAPTOBOTTOM
+	local base_x = (style & VIEWSTYLE_DOOM and 160 or 208)*FU
+	local base_y = (style & VIEWSTYLE_DOOM and 48 or 80)*FU
+	x = base_x + takis.HUD.viewmodel.bobx + takis.HUD.viewmodel.offsetx
+	--cap offsets so the arm doesnt go waaaay above/below
+	y = base_y + max(
+		takis.HUD.viewmodel.boby + takis.HUD.viewmodel.offsety,
+		-18*FU
+	)
+	
+	v.drawScaled(x,
+		y,
+		scale,
+		patch,
+		snapping|V_PERPLAYER,
+		col
+	)
+	
+	--if the weapon has green we DONT want recolored...
+	--draw the mask over our hand
+	if v.patchExists(takis.HUD.viewmodel.weaponname .. "R")
+	and not takis.weapondelaytics
+		col = nil
+		if takis.currentweapon == 0
+			col = v.getColormap(nil,G_GametypeHasTeams() and (p.ctfteam == 1 and skincolor_redring or skincolor_bluering) or SKINCOLOR_RED)
 		end
-		--rsneo has its own
-		if RingSlinger then return end
-		
-		local currentweapon = takis.currentweapon
-		local mm = gametype == GT_MURDERMYSTERY
-		local role = p.role or 0
-		if (takis.weapondelaytics)
-			currentweapon = "FIRE"
-		end
-		local patch = v.cachePatch("TA_VIEWR_"..currentweapon)
-		local scale = FU
-		
-		x = 208*FU + takis.HUD.viewmodel.bobx
-		y = 80*FU + takis.HUD.viewmodel.boby
-		
-		if not splitscreen
-			v.drawScaled(x,
-				y,
-				scale,
-				patch,
-				V_SNAPTORIGHT|V_SNAPTOBOTTOM|V_PERPLAYER,
-				col
-			)
-			
-			/*
-			if (takis.currentweapon == 0
-			or takis.currentweapon == 1
-			or takis.currentweapon == 4
-			or takis.current)
-			*/
-			if v.patchExists("TA_VIEWR_"..currentweapon.."R")
-			and not takis.weapondelaytics
-				col = nil
-				if takis.currentweapon == 0
-					col = v.getColormap(nil,G_GametypeHasTeams() and (p.ctfteam == 1 and skincolor_redring or skincolor_bluering) or SKINCOLOR_RED)
-				end
-				v.drawScaled(x,
-					y,
-					scale,
-					v.cachePatch("TA_VIEWR_"..takis.currentweapon.."R"),
-					V_SNAPTORIGHT|V_SNAPTOBOTTOM|V_PERPLAYER,
-					col
-				)
-			
-			end
-			
-		end
-		
-		
+		v.drawScaled(x,
+			y,
+			scale,
+			v.cachePatch(takis.HUD.viewmodel.weaponname .. "R"),
+			snapping|V_PERPLAYER,
+			col
+		)
+	end
+
+
+	if takis.inBattle
+	and takis.shotgunshots
+		v.drawScaled(152*FU,
+			185*FU + (leveltime/3 & 1)*FU ,
+			FU,
+			v.cachePatch("TA_SHOTGUNSH"),
+			V_SNAPTOBOTTOM|V_PERPLAYER
+		)
+		v.drawString(165,190,
+			3 - takis.shotgunshots,
+			V_SNAPTOBOTTOM|V_PERPLAYER|((takis.shotgunshots >= 2 and (leveltime/3 & 1)) and V_REDMAP or 0),
+			"thin"
+		)
+	end
+end
+
+local badlucktimer = 0
+local function drawbadluck(v,p)
+	if (customhud.CheckType("takis_badluck") != modname) return end	
+	
+	local takis = p.takistable
+	local me = p.realmo	
+	
+	if not (me and me.valid)
+	or (p.playerstate == PST_LIVE)
+	or (takis.deathfunny)
+	or (p.spectator)
+	or (TAKIS_NET.inspecialstage)
+		badlucktimer = 0
+		return
+	end
+	
+	badlucktimer = clamp(0,$,5*TR)
+	local trans = 0
+	if (badlucktimer < 10)
+		trans = (10 - badlucktimer)<<V_ALPHASHIFT
+	end
+	local size = ease.outback(
+		(badlucktimer < 15) and (FU/15)*badlucktimer or FU,
+		4*FU,
+		FU*3/4,
+		FU
+	)
+	if badlucktimer == 0 then size = 4*TR end
+	badlucktimer = $+1
+	
+	if ((netgame)
+	or (takis.isSinglePlayer and p.lives == 0))
+	and badlucktimer >= 3*TR
+		trans = (badlucktimer - 3*TR)<<V_ALPHASHIFT
+		if badlucktimer >= 3*TR + 10 then return end
+	end
+	
+	local badluck = v.cachePatch("TA_BADLUCK"..((leveltime/3)%2))
+	v.drawScaled(160*FU,
+		28*FU, -- + (badluck.height*size/2),
+		size,
+		badluck,
+		V_SNAPTOTOP|trans
+	)
+end
+
+local function drawCRACKED(v,p)
+	if (customhud.CheckType("takis_badluck") != modname) return end	
+	
+	local takis = p.takistable
+	local hud = takis.HUD
+	
+	if not (hud.cracked) then return end
+	local expect = 22
+	
+	local trans = 0
+	if (hud.cracked < 10)
+		trans = (10 - hud.cracked)<<V_ALPHASHIFT
+	end
+	
+	local frac = 0
+	if (hud.cracked > (4*TR - expect)) 
+		frac = (FU/expect)*(hud.cracked - (4*TR - expect))
+	end
+	local size = ease.linear(
+		frac,
+		FU/2,
+		5*FU
+	)
+	
+	local shakey = 0
+	if (hud.cracked <= (4*TR - expect))
+	and (hud.cracked >= (4*TR - expect*4))
+		local shaking = hud.cracked - (4*TR - expect*4)
+		shaking = $/10
+		shakey = (hud.cracked & 1) and shaking*FU or -shaking*FU
+	end
+	
+	local badluck = v.cachePatch("TA_CRACKED")
+	v.drawScaled(160*FU,
+		28*FU + shakey,
+		size,
+		badluck,
+		V_SNAPTOTOP|trans
+	)
+end
+
+local function drawtoys(v,p)
+	if (customhud.CheckType("takis_toys") != modname) return end	
+	
+	local p = consoleplayer
+	local takis = p.takistable
+	local me = p.realmo	
+	local toys = takis.toys
+	
+	if (toys & TOY_HAT)
+		v.drawScaled(160*FU,0,FU,
+			v.cachePatch("TATOY_HAT"),
+			V_SNAPTOTOP
+		)
+	end
+	if (toys & TOY_SHUTTER)
+		v.drawScaled(0,0,FU,
+			v.cachePatch("TATOY_SHUTTER"),
+			0
+		)
+	end
+	if (toys & TOY_SUNGLASSES)
+		v.drawFill(0,0,640,400,31|V_SNAPTOLEFT|V_SNAPTOTOP|V_30TRANS)
 	end
 end
 
@@ -6838,6 +7361,16 @@ local function drawflag(v,x,y,string,flags,onmap,offmap,align,flag)
 	v.drawString(x,y,string,flags|map,align)
 end
 
+-- return the angle of a percentage (0 - FU) for the speedometer
+local function spd_quickangle(percent)
+	if (percent ~= 0)
+		return FixedAngle(180*FU - FixedMul(180*FU,percent))
+	else
+		return ANGLE_180
+	end
+end
+local needle_resize = FU*3
+
 local function drawdebug(v,p)
 	local takis = p.takistable
 	local me = p.mo
@@ -6845,6 +7378,47 @@ local function drawdebug(v,p)
 	if not TAKIS_ISDEBUG
 		return
 	end
+	
+	/*
+	--not using momentum curve anymore
+	if (TAKIS_DEBUGFLAG & DEBUG_SPEEDOMETER)
+		local topspeed = p.normalspeed
+		if (me.state == S_PLAY_RUN)
+			topspeed = p.normalspeed - FU
+		end
+		
+		local easefunc = ease.inoutexpo
+		local offset = takis.accspeed - topspeed
+		local easing = easefunc(
+			FU - FixedDiv(offset, 80*FU),
+			FU - ORIG_FRICTION,
+			0
+		)
+		easing = FixedDiv($, FU - ORIG_FRICTION)
+		easing = max($,0)
+		
+		local maxi = 50
+		local x = 170*FU
+		local y = 120*FU
+		for i = 0,maxi
+			v.drawScaled(
+				x + FixedMul(50*FU, FixedDiv(i*FU, maxi*FU)),
+				y - easefunc((FU/maxi)*i, 0, 50*FU),
+				FU*2,
+				v.cachePatch("1PIXELW"),
+				0
+			)
+		end
+		
+		v.drawScaled(
+			x + 50*FU - FixedMul(50*FU, FU - FixedDiv(offset, 80*FU)),
+			y - FixedMul(50*FU, easing),
+			FU,
+			v.cachePatch("TRANSFOM_TIC"),
+			0
+		)
+	end
+	*/
 	
 	if (TAKIS_DEBUGFLAG & DEBUG_BUTTONS)
 		local x, y = 15, hudinfo[HUD_LIVES].y
@@ -6860,6 +7434,48 @@ local function drawdebug(v,p)
 		DrawButton(v, p, x+66, y, flags, color, color2, takis.fire, takis.fire_R, 'F', 'left')
 		DrawButton(v, p, x+77, y, flags, color, color2, takis.firenormal, takis.firenormal_R, 'FN', 'thin')
 		DrawButton(v, p, x+88, y, flags, color, color2, takis.weaponmasktime,takis.weaponmasktime_R, takis.weaponmask, 'left')
+		
+		v.drawString(
+			x + 125 - 2,
+			y - 10 - 23,
+			p.cmd.forwardmove,
+			flags,
+			"thin-center"
+		)
+		v.drawString(
+			x + 125 + 16,
+			y - 10 - 6,
+			p.cmd.sidemove,
+			flags,
+			"thin"
+		)
+		
+		v.drawScaled(
+			(x + 125 - 2)*FU,
+			(y - 10 - 2)*FU,
+			FU*6/5,
+			v.cachePatch("TA_LIVESFILL_FILL"),
+			flags,
+			v.getColormap(nil,SKINCOLOR_CARBON)
+		)
+		
+		v.drawScaled(
+			(x + 125 - 2)*FU,
+			(y - 10 - 2)*FU,
+			FU/6,
+			v.cachePatch("TA_LIVESFILL_FILL"),
+			flags,
+			v.getColormap(nil,ColorOpposite(p.skincolor), nil)
+		)
+		
+		v.drawScaled(
+			(x + 125 + p.cmd.sidemove/4 - 2)*FU,
+			(y - 10 - p.cmd.forwardmove/4 - 2)*FU,
+			FU/6,
+			v.cachePatch("TA_LIVESFILL_FILL"),
+			flags,
+			v.getColormap(nil,p.skincolor)
+		)
 		
 		--these arent really flags so it wouldnt make sense to draw them like they are
 		v.drawString(x,y-128,"pw_carry",flags,"thin")
@@ -6935,7 +7551,9 @@ local function drawdebug(v,p)
 			v.drawString(100,132,"DMG: "..dmg ,V_ALLOWLOWERCASE,"thin")
 			drawflag(v,100,140,"TDeadtimer: "..takis.deadtimer,V_ALLOWLOWERCASE,V_GREENMAP,0,"thin",(takis.freezedeath))
 			v.drawString(100,148,"Rollangle: "..string.format("%f",AngleFixed(me.rollangle)),V_ALLOWLOWERCASE,"thin")
-			v.drawString(100,156,"Tics: "..me.tics,V_ALLOWLOWERCASE,"thin")
+			v.drawString(100,156,"Flyangle: "..p.flyangle,V_ALLOWLOWERCASE,"thin")
+			v.drawString(100,164,"Tics: "..me.tics,V_ALLOWLOWERCASE,"thin")
+			v.drawString(100,172,"Fuse: "..me.fuse,V_ALLOWLOWERCASE,"thin")
 			
 			drawflag(v,200,100,"Pain",V_PERPLAYER|V_ALLOWLOWERCASE,V_GREENMAP,V_REDMAP,"thin",(takis.inPain))
 			drawflag(v,200,108,"FakePain",V_PERPLAYER|V_ALLOWLOWERCASE,V_GREENMAP,V_REDMAP,"thin",(takis.inFakePain))
@@ -7012,6 +7630,8 @@ local function drawdebug(v,p)
 		end
 		v.drawString(40,-8,L_FixedDecimal(takis.quakeint,3),red|V_HUDTRANS,"left")
 	end
+	--local str = Tprtable("clue",p.mm.clues,true)
+	
 	if (TAKIS_DEBUGFLAG & DEBUG_HAPPYHOUR)
 		local strings = Tprtable("Happy Hour",HAPPY_HOUR,false)
 		for k,va in ipairs(strings)
@@ -7070,10 +7690,10 @@ local function drawdebug(v,p)
 		v.drawScaled(160*FU-(FU/2),100*FU-(FU/2),FU,v.cachePatch("ALIGNER"),V_20TRANS)
 	end
 	if (TAKIS_DEBUGFLAG & DEBUG_PFLAGS)
-		v.drawString(100,50,"Charability1: "..charabilites[p.charability] or p.charability,
+		v.drawString(100,50,"Charability1: "..(charabilites[p.charability] or p.charability),
 			V_ALLOWLOWERCASE|V_PERPLAYER,"small-thin"
 		)
-		v.drawString(100,54,"Charability2: "..charabilites2[p.charability2] or p.charability2,
+		v.drawString(100,54,"Charability2: "..(charabilites2[p.charability2] or p.charability2),
 			V_ALLOWLOWERCASE|V_PERPLAYER,"small-thin"
 		)
 		v.drawString(100,86,"Skin flags",V_ALLOWLOWERCASE|V_PERPLAYER,"small")
@@ -7136,6 +7756,72 @@ local function drawdebug(v,p)
 			V_GREENMAP,V_REDMAP,
 			"small",
 			(p.charflags & SF_STOMPDAMAGE)
+		)		
+		drawflag(v,235,90,"MAR",
+			V_PERPLAYER,
+			V_GREENMAP,V_REDMAP,
+			"small",
+			(p.charflags & SF_MARIODAMAGE)
+		)		
+		drawflag(v,250,90,"MCH",
+			V_PERPLAYER,
+			V_GREENMAP,V_REDMAP,
+			"small",
+			(p.charflags & SF_MACHINE)
+		)		
+		drawflag(v,265,90,"DSH",
+			V_PERPLAYER,
+			V_GREENMAP,V_REDMAP,
+			"small",
+			(p.charflags & SF_DASHMODE)
+		)		
+		drawflag(v,100,94,"FSE",
+			V_PERPLAYER,
+			V_GREENMAP,V_REDMAP,
+			"small",
+			(p.charflags & SF_FASTEDGE)
+		)		
+		drawflag(v,115,94,"MAB",
+			V_PERPLAYER,
+			V_GREENMAP,V_REDMAP,
+			"small",
+			(p.charflags & SF_MULTIABILITY)
+		)		
+		drawflag(v,130,94,"NNR",
+			V_PERPLAYER,
+			V_GREENMAP,V_REDMAP,
+			"small",
+			(p.charflags & SF_NONIGHTSROTATION)
+		)		
+		drawflag(v,145,94,"NNS",
+			V_PERPLAYER,
+			V_GREENMAP,V_REDMAP,
+			"small",
+			(p.charflags & SF_NONIGHTSSUPER)
+		)		
+		drawflag(v,160,94,"SSP",
+			V_PERPLAYER,
+			V_GREENMAP,V_REDMAP,
+			"small",
+			(p.charflags & SF_NOSUPERSPRITES)
+		)		
+		drawflag(v,175,94,"SJB",
+			V_PERPLAYER,
+			V_GREENMAP,V_REDMAP,
+			"small",
+			(p.charflags & SF_NOSUPERJUMPBOOST)
+		)		
+		drawflag(v,190,94,"CBW",
+			V_PERPLAYER,
+			V_GREENMAP,V_REDMAP,
+			"small",
+			(p.charflags & SF_CANBUSTWALLS)
+		)		
+		drawflag(v,205,94,"NSA",
+			V_PERPLAYER,
+			V_GREENMAP,V_REDMAP,
+			"small",
+			(p.charflags & SF_NOSHIELDABILITY)
 		)		
 		
 		drawflag(v,100,60,"FC",
@@ -7355,103 +8041,98 @@ local function drawdebug(v,p)
 		
 	end
 	if (TAKIS_DEBUGFLAG & DEBUG_SPEEDOMETER)
-		
 		local ypos = hudinfo[HUD_LIVES].y
 		if modeattacking then ypos = hudinfo[HUD_LIVES].y+10 end
 		local maxspeed = 200*FU
 		local speed = FixedDiv(takis.accspeed,maxspeed)
 		local runspeed = FixedDiv(p.runspeed,maxspeed)
 		local normalspeed = FixedDiv(p.normalspeed,maxspeed)
-		local roll
-		local rsroll
-		local nroll
 		local scale = FU
-		local offy2 = 0
-		if (speed ~= 0)
-			roll = FixedAngle(180*FU-FixedMul(180*FU,speed))
-		else
-			roll = FixedAngle(180*FU)
-		end
-		if (normalspeed ~= 0)
-			nroll = FixedAngle(180*FU-FixedMul(180*FU,normalspeed))
-		else
-			nroll = FixedAngle(180*FU)
-		end
-		if (runspeed ~= 0)
-			rsroll = FixedAngle(180*FU-FixedMul(180*FU,runspeed))
-		else
-			rsroll = FixedAngle(180*FU)
-		end
-		if AngleFixed(roll) == 0
-			offy2 = -4
-		end
 		
-		for i = 0,10
-			local offy = 0
-			local ra = FixedAngle(180*FU-(i*18)*FU)
-			if i == 10
-				offy = -4
+		drawblackbox(v, (hudinfo[HUD_LIVES].x - 3)*FU, (ypos - 110)*FU,
+			115*FU, 128*FU,
+			V_HUDTRANSHALF|V_ADD|V_SNAPTOLEFT|V_SNAPTOBOTTOM,
+			v.getColormap(TC_RAINBOW,ColorOpposite(p.skincolor or SKINCOLOR_GREEN),nil)
+		)
+		
+		--draw the thing
+		do
+			local needles = 10
+			local flags = V_HUDTRANS|V_SNAPTOLEFT|V_SNAPTOBOTTOM|V_PERPLAYER
+			local x = (hudinfo[HUD_LIVES].x+30)*FU
+			local y = (ypos-8)*FU
+			for i = 0,needles
+				local fa = FixedAngle(180*FU - (i*(180/needles))*FU)
+				
+				v.drawScaled(x,y,
+					FU/2,
+					v.getSpritePatch(SPR_THND,B,0,fa),
+					flags
+				)
+				
 			end
-			v.drawScaled((hudinfo[HUD_LIVES].x+30)*FU,
-				(ypos-8+offy)*FU,
-				FU/2,
-				v.getSpritePatch(SPR_THND,B,0,ra),
-				V_HUDTRANS|V_SNAPTOLEFT|V_SNAPTOBOTTOM|V_PERPLAYER
+			
+			v.drawScaled(x,y,
+				FixedDiv(FU/2, needle_resize),
+				v.getSpritePatch(SPR_THND,A,0, spd_quickangle(speed)),
+				flags
 			)
-			if i == 5
-				v.drawString((hudinfo[HUD_LIVES].x+30)*FU+(30*cos(ra)),
-					(ypos-8+offy)*FU-(35*sin(ra))-(4*FU),
-					"100",
-					V_HUDTRANS|V_SNAPTOLEFT|V_SNAPTOBOTTOM|V_PERPLAYER,
-					"thin-fixed-center"
-				)	
-			elseif i == 10
-				v.drawString((hudinfo[HUD_LIVES].x+30)*FU+(35*cos(ra)),
-					(ypos-8+offy)*FU-(35*sin(ra))-(7*FU),
-					"200",
-					V_HUDTRANS|V_SNAPTOLEFT|V_SNAPTOBOTTOM|V_PERPLAYER,
-					"thin-fixed-center"
-				)	
-			end
+			
+			-- constant speed markers
+			v.drawScaled(x,y,
+				FU/2,
+				v.getSpritePatch(SPR_THND,D,0, spd_quickangle(runspeed)),
+				flags
+			)
+			v.drawScaled(x,y,
+				FU/2,
+				v.getSpritePatch(SPR_THND,C,0, spd_quickangle(normalspeed)),
+				flags
+			)
+			
 		end
 		
-		v.drawScaled((hudinfo[HUD_LIVES].x+30)*FU,
-			(ypos-8+offy2)*FU,
-			FU/2,
-			v.getSpritePatch(SPR_THND,D,0,rsroll),
-			V_HUDTRANS|V_SNAPTOLEFT|V_SNAPTOBOTTOM|V_PERPLAYER
-		)
-		v.drawScaled((hudinfo[HUD_LIVES].x+30)*FU,
-			(ypos-8+offy2)*FU,
-			FU/2,
-			v.getSpritePatch(SPR_THND,C,0,nroll),
-			V_HUDTRANS|V_SNAPTOLEFT|V_SNAPTOBOTTOM|V_PERPLAYER
+		v.drawString(hudinfo[HUD_LIVES].x*FU,
+			(ypos-50)*FU,
+			string.format("%.3f NS", p.normalspeed),
+			V_HUDTRANS|V_SNAPTOLEFT|V_SNAPTOBOTTOM|V_PERPLAYER,
+			"thin-fixed"
 		)
 		
-		v.drawScaled((hudinfo[HUD_LIVES].x+30)*FU,
-			(ypos-8+offy2)*FU,
-			FU/2,
-			v.getSpritePatch(SPR_THND,A,0,roll),
-			V_HUDTRANS|V_SNAPTOLEFT|V_SNAPTOBOTTOM|V_PERPLAYER
+		v.drawString((hudinfo[HUD_LIVES].x + 70)*FU,
+			(ypos-50)*FU,
+			takis.frictionfreeze.." FF",
+			V_HUDTRANS|V_SNAPTOLEFT|V_SNAPTOBOTTOM|V_PERPLAYER,
+			"thin-fixed"
+		)
+		v.drawString((hudinfo[HUD_LIVES].x + 70)*FU,
+			(ypos-42)*FU,
+			string.format("%.4f",takis.current_friction),
+			V_HUDTRANS|V_SNAPTOLEFT|V_SNAPTOBOTTOM|V_PERPLAYER,
+			"thin-fixed"
+		)
+		v.drawString((hudinfo[HUD_LIVES].x + 70)*FU,
+			(ypos-34)*FU,
+			takis.frictionremove.." FR",
+			V_HUDTRANS|V_SNAPTOLEFT|V_SNAPTOBOTTOM|V_PERPLAYER,
+			"thin-fixed"
 		)
 		
 		local scorenum = "CMBCF"
-		local score = L_FixedDecimal(takis.accspeed,3)
-		
-		local prevw
-		if not prevw then prevw = 0 end
+		local score = string.format("%.8f",takis.accspeed)
+		local prevw = 0
 		
 		for i = 1,string.len(score)
 			local n = string.sub(score,i,i)
-			--if n == "." then n = "DOT" end
+			
 			v.drawScaled(hudinfo[HUD_LIVES].x*FU+(prevw*scale),
 				(ypos)*FU-(v.cachePatch(scorenum+n).height*FixedDiv(scale-FU,2*FU)),
 				FixedDiv(scale,2*FU),
 				v.cachePatch(scorenum+n),
 				V_HUDTRANS|V_SNAPTOLEFT|V_SNAPTOBOTTOM|V_PERPLAYER
 			)
-				
-			prevw = $+v.cachePatch(scorenum+n).width*4/10
+			
+			prevw = $+v.cachePatch(scorenum+n).width/2
 		end
 		
 		v.drawString(hudinfo[HUD_LIVES].x*FU,
@@ -7745,6 +8426,7 @@ local function drawdebug(v,p)
 		end
 		
 	end
+	setinterp(v,true)
 	if (TAKIS_DEBUGFLAG & DEBUG_MUSIC)
 		local flags = V_SNAPTOLEFT
 		v.drawString(5,
@@ -7837,6 +8519,24 @@ local function drawdebug(v,p)
 					"thin-fixed"
 				)
 				
+				do
+					local work = pos
+					work = $ % bump
+					
+					work = FixedDiv($*180, bump)
+					local ang = FixedAngle(work)
+					local bounce = sin(ang) - FU/2
+					
+					local hs = (FU/2) - (bounce/16)
+					local vs = (FU/2) + (bounce/16)
+					v.drawStretched(15*FU, 170*FU,
+						hs,vs,
+						v.getSprite2Patch(TAKIS_SKIN, SPR2_STND, false,
+							A,1,0
+						),
+						flags
+					)
+				end
 			end
 			
 		end
@@ -7892,12 +8592,14 @@ local function drawdebug(v,p)
 		end
 		*/
 	end
+	setinterp(v,false)
 	if (TAKIS_DEBUGFLAG & DEBUG_KART)
 		if not p.inkart then return end
 		if not (me.tracer and me.tracer.valid) then return end
 		local car = me.tracer
 		
 		if takis.HUD.lives.nokarthud
+		or ((customhud.CheckType("takis_kart_meters") != modname) and p.jumpaccel)
 			local targetsnd = 0
 			local cmdmove = (6*abs(car.moving))/25
 			local speedthing = FixedDiv(FixedHypot(car.momx,car.momy),car.scale)/FU/20
@@ -8001,6 +8703,26 @@ local function drawdebug(v,p)
 				V_SNAPTOLEFT|V_SNAPTOTOP|V_ALLOWLOWERCASE|flag,
 				"thin"
 			)
+			v.drawString(10,116,
+				"Gas,Rev: "..car.moving..", "..car.reversing,
+				V_SNAPTOLEFT|V_SNAPTOTOP|V_ALLOWLOWERCASE|flag,
+				"thin"
+			)
+			v.drawString(10,124,
+				"pogosector: "..tostring(car.pogosector),
+				V_SNAPTOLEFT|V_SNAPTOTOP|V_ALLOWLOWERCASE|flag,
+				"thin"
+			)
+			v.drawString(10,132,
+				"boostsector: "..tostring(car.boostpanelsec),
+				V_SNAPTOLEFT|V_SNAPTOTOP|V_ALLOWLOWERCASE|flag,
+				"thin"
+			)
+			v.drawString(10,132,
+				"mycursector: "..tostring(car.subsector.sector),
+				V_SNAPTOLEFT|V_SNAPTOTOP|V_ALLOWLOWERCASE|flag,
+				"thin"
+			)
 		end
 		
 		v.drawString(160,135,
@@ -8084,11 +8806,10 @@ local function drawdebug(v,p)
 		end		
 	end
 	
-	--debug end
+	--drawdebug end
 end
 
 --draw the stuff
---customhud.SetupItem("takis_wareffect", 		modname/*,	,	"game",	1*/)
 customhud.SetupItem("takis_clutchstuff",	modname/*,	,	"game",	23*/) --
 customhud.SetupItem("takis_combometer", 	modname/*,	,	"game",	27*/) 
 customhud.SetupItem("takis_heartcards", 	modname/*,	,	"game",	30*/) --
@@ -8109,6 +8830,9 @@ customhud.SetupItem("takis_kart_driftmeter",modname/*,	,	"game",	10*/)
 customhud.SetupItem("takis_kart_meters",	modname/*,	,	"game",	10*/)
 customhud.SetupItem("takis_racelaps",		modname/*,	,	"game",	10*/)
 customhud.SetupItem("takis_viewmodel",		modname/*,	,	"game",	10*/)
+customhud.SetupItem("takis_badluck",		modname/*,	,	"game",	10*/)
+customhud.SetupItem("takis_toys",			modname/*,	,	"game",	10*/)
+
 local altmodname = "vanilla"
 local istakisrn = false
 local wastakis = false
@@ -8135,15 +8859,12 @@ end)
 local stoppeddrawing = false
 local dontdrawtakishud = false
 addHook("HUD", function(v,p,cam)
-	if not p
-	or not p.valid
+	if not (p and p.valid)
 	or PSO
 		return
 	end
 	
-	if not p.takistable
-		return
-	end
+	if not p.takistable then return end
 	
 	local takis = p.takistable
 	local me = p.mo
@@ -8181,9 +8902,10 @@ addHook("HUD", function(v,p,cam)
 					customhud.SetupItem("crosshair",		altmodname)
 				end
 			end
-			gamewastakis = true
+			gamewastakis = false
 		end
 		stoppeddrawing = true
+		drawdebug(v,p)
 		return
 	else
 		stoppeddrawing = false
@@ -8206,670 +8928,696 @@ addHook("HUD", function(v,p,cam)
 		end
 	end
 	
-	if takis
-		drawhappytime(v,p)
-		local jetty = p.isjettysyn
-		
-		if p.textBoxInAction
-			textboxmoveup = ease.inquart(FU*9/10,$,57*FU)
-		else
-			if not p.textBoxClose
-				textboxmoveup = ease.inquart(FU*9/10,$,0)
-			end
+	drawhappytime(v,p)
+	local jetty = p.isjettysyn
+	
+	if p.textBoxInAction
+		textboxmoveup = ease.inquart(FU*9/10,$,57*FU)
+	else
+		if not p.textBoxClose
+			textboxmoveup = ease.inquart(FU*9/10,$,0)
 		end
-		
-		doihaveminhud = (consoleplayer and consoleplayer.valid) and consoleplayer.takistable.io.minhud == 1 or 0
-		if TAKIS_TUTORIALSTAGE then doihaveminhud = false end
-		
-		--haha FUNNY DRRR elemt
-		--THIS GAME IS SHIT
-		if (p.deadtimer
-		and (takis.deathfunny))
-		and gametype ~= GT_SAXAMM
-			local thok = v.getSpritePatch(SPR_TMIS,S,0)
-			local scale = FU*20
-			local deadtimer = takis.deadtimer
-			if deadtimer > 0
-				if deadtimer > TR
-					scale = 0
-				else
-					if deadtimer >= TR*2/3
-						deadtimer = $-(TR*2/3)
-						scale = ease.outsine((FU/(TR/3))*deadtimer,20*FU,0)
-					elseif takis.deadtimer < 8
-						scale = ease.outsine((FU/8)*takis.deadtimer,0,20*FU)
-					end
+	end
+	
+	doihaveminhud = (consoleplayer and consoleplayer.valid) and consoleplayer.takistable.io.minhud == 1 or 0
+	if TAKIS_TUTORIALSTAGE then doihaveminhud = false end
+	
+	--haha FUNNY DRRR elemt
+	--THIS GAME IS SHIT
+	if (p.deadtimer
+	and (takis.deathfunny))
+	and gametype ~= GT_SAXAMM
+	and not (p.spectator)
+		local thok = v.getSpritePatch(SPR_TMIS,S,0)
+		local scale = FU*20
+		local deadtimer = takis.deadtimer
+		if deadtimer > 0
+			if deadtimer > TR
+				scale = 0
+			else
+				if deadtimer >= TR*2/3
+					deadtimer = $-(TR*2/3)
+					scale = ease.outsine((FU/(TR/3))*deadtimer,20*FU,0)
+				elseif takis.deadtimer < 8
+					scale = ease.outsine((FU/8)*takis.deadtimer,0,20*FU)
 				end
 			end
-			scale = max(0,scale)
-			v.drawScaled(160*FU,100*FU+(thok.height*scale/2),scale,
-				thok,
-				V_SUBTRACT,
+		end
+		scale = max(0,scale)
+		v.drawScaled(160*FU,100*FU+(thok.height*scale/2),scale,
+			thok,
+			V_SUBTRACT,
+			v.getColormap(nil,p.skincolor)
+		)
+	end
+	
+	if (takis.isTakis
+	and not jetty)
+		
+		--wastakis = true
+		local opmode = (me and me.valid and me.state == S_OBJPLACE_DUMMY and not netgame) or false
+		
+		/*
+		local modname = modname
+		if dontdrawtakishud
+			modname = "IDKBRODONOTUSETHIS"
+		end
+		
+		print('name',modname,modname,dontdrawtakishud)
+		*/
+		
+		if not gamewastakis or stillswitchitems
+			customhud.SetupItem("takis_clutchstuff",	modname)
+			if opmode
+				customhud.SetupItem("rings", 			altmodname) 
+				customhud.SetupItem("time", 			altmodname) 
+				customhud.SetupItem("score", 			altmodname) 
+			else
+				customhud.SetupItem("rings", 			modname) 
+				customhud.SetupItem("time", 			modname) 
+				customhud.SetupItem("score", 			modname) 
+			end
+			customhud.SetupItem("lives", 				modname)
+			customhud.SetupItem("takis_combometer", 	modname) 
+			customhud.SetupItem("takis_heartcards", 	modname)
+			customhud.SetupItem("takis_bosscards", 		modname)
+			customhud.SetupItem("takis_statusface", 	modname)
+			customhud.SetupItem("takis_c3jumpscare", 	modname)
+			customhud.SetupItem("takis_tauntmenu", 		modname)
+			customhud.SetupItem("takis_cosmenu", 		modname)
+			customhud.SetupItem("takis_cfgnotifs", 		modname)
+			customhud.SetupItem("takis_bonuses", 		modname)
+			customhud.SetupItem("takis_crosshair", 		modname)
+			customhud.SetupItem("takis_happyhourtime", 	modname)
+			customhud.SetupItem("textspectator", 		modname)
+			customhud.SetupItem("takis_nadocount", 		modname)
+			customhud.SetupItem("takis_tutbuttons", 	modname)
+			customhud.SetupItem("takis_transfotimer", 	modname)
+			customhud.SetupItem("bossmeter",			modname)
+			customhud.SetupItem("takis_kart_driftmeter",modname)
+			customhud.SetupItem("takis_kart_meters",	modname)
+			customhud.SetupItem("takis_racelaps",		modname)
+			customhud.SetupItem("takis_viewmodel",		modname)
+			customhud.SetupItem("takis_badluck",		modname)
+			customhud.SetupItem("takis_toys",			modname)
+			if takis.transfo & TRANSFO_SHOTGUN
+				customhud.SetupItem("crosshair",		modname)
+			else
+				customhud.SetupItem("crosshair",		altmodname)
+			end
+			
+			customhud.SetupItem("PTSR_rank", modname)
+			--customhud.SetupItem("PTSR_combo", modname)
+			customhud.SetupItem("PTSR_lap", modname)
+			--customhud.SetupItem("rank", modname)		
+		end
+		stillswitchitems = false
+		gamewastakis = true
+		
+		if takis.io.nohappyhour == 0
+			customhud.SetupItem("PTSR_itspizzatime",modname)
+			customhud.SetupItem("PTSR_bar",modname)
+			customhud.SetupItem("PTSR_tooltips",modname)
+		elseif takis.io.nohappyhour == 1
+			customhud.SetupItem("PTSR_itspizzatime","spicerunners")
+			customhud.SetupItem("PTSR_bar","spicerunners")
+			customhud.SetupItem("PTSR_tooltips","spicerunners")
+		end
+		
+		if p.takis
+		and p.takis.shotgunnotif
+			local waveforce = FU/10
+			local ay = FixedMul(waveforce,sin(leveltime*ANG2))
+			v.drawScaled(160*FU,65*FU,FU+ay,v.cachePatch("SPIKEYBOX"),0)
+			local draw = true
+			if p.takis.shotgunnotif >= 5*TR
+				if not (p.takis.shotgunnotif % 2)
+					draw = false
+				end
+			elseif p.takis.shotgunnotif <= TR
+				if not (p.takis.shotgunnotif % 2)
+					draw = false
+				end				
+			end
+			
+			if draw
+				v.drawString(160,55,"\x85Something's new in",V_ALLOWLOWERCASE,"thin-center")
+				v.drawString(160,65,"\x89Ultimate Mode\x85!",V_ALLOWLOWERCASE,"thin-center")
+				v.drawString(160,75,"C3 - What's up?",V_ALLOWLOWERCASE,"thin-center")
+			end
+			
+		end
+		
+		local hasstat = CV_FindVar("perfstats").value
+		local mm = gametype == GT_MURDERMYSTERY
+		local devmode = 0 --CV_FindVar("devmode").value
+		
+		----w2s hud
+		setinterp(v,true)
+		drawviewmodel(v,p,cam)
+		drawclutches(v,p,cam)
+		--drawnadocount(v,p,cam)
+		drawtransfotimer(v,p,cam)
+		--drawdriftmeter(v,p,cam)
+		
+		setinterp(v,false)
+		drawtoys(v,p)
+		
+		setinterp(v,true)
+		if takis.pitanim
+			drawfallout(v,p)
+		end
+		setinterp(v,false)
+		----
+		
+		if not dontdrawtakishud
+		--and TakisMT_Exists(MT_TAKIS_KART_HELPER)
+			drawkartmeters(v,p)
+			if not mm
+				drawlivesarea(v,p)
+			end
+			if not (opmode or mm)
+				drawcombostuff(v,p,cam)
+			end
+			if (HAPPY_HOUR.othergt)
+				drawpizzatips(v,p)
+				drawpizzatimer(v,p)
+			end
+		else
+			drawcountdown(v,p)
+		end
+		
+		if takis.nadotuttic
+			local trans = 0
+			
+			if takis.nadotuttic >= 5*TR-9
+				trans = (takis.nadotuttic-(5*TR-9))<<V_ALPHASHIFT
+			elseif takis.nadotuttic < 10
+				trans = (10-takis.nadotuttic)<<V_ALPHASHIFT
+			end
+			local waveforce = FU/10
+			local ay = FixedMul(waveforce,sin(leveltime*ANG2))
+			v.drawScaled(160*FU,65*FU,FU+ay,v.cachePatch("SPIKEYBOX"),trans)
+			v.drawString(160,55,"\x82Tornado Transfo!",V_ALLOWLOWERCASE|trans,"thin-center")
+			v.drawString(160,65,"Spin to go faster!",V_ALLOWLOWERCASE|trans,"thin-center")
+			v.drawString(160,75,"C3 - Whatever",V_ALLOWLOWERCASE|trans,"thin-center")
+			
+		end
+		
+		V_CARDTRANS = V_HUDTRANS
+
+		drawcfgnotifs(v,p)
+		if not dontdrawtakishud
+			drawtutbuttons(v,p)
+			if not (hasstat or mm or devmode)
+				drawscore(v,p)
+			end
+			setinterp(v,true)
+			drawbosstitles(v,p)
+			setinterp(v,false)
+			if not (hasstat or opmode or mm)
+				drawheartcards(v,p)
+				drawbosscards(v,p)
+				drawface(v,p)
+				drawbossface(v,p)
+				if (HAPPY_HOUR.othergt)
+					drawpizzaranks(v,p)
+				end
+				
+				setinterp(v,true)
+				drawbonuses(v,p)
+				setinterp(v,false)
+			end
+			if not (hasstat or mm)
+				drawrings(v,p)
+				drawtimer(v,p)
+			end
+			drawracelaps(v,p)
+			drawlapanim(v,p)
+		end
+		setinterp(v,true)
+		drawcrosshair(v,p)
+		setinterp(v,false)
+		drawtauntmenu(v,p)
+		if (takis.cosmenu.menuinaction)
+			drawcosmenu(v,p)
+		end
+		setinterp(v,true)
+		drawbadluck(v,p)
+		drawCRACKED(v,p)
+		setinterp(v,false)
+		
+		drawhappyhour(v,p)
+		
+		if takis.license.licenseaward
+			local scale = FU/2
+			local linc = v.cachePatch("TA_LICENSE")
+			local x,y = 160*FU,100*FU
+			local license = takis.license
+			
+			if license.licenseaward > (4*TR) - TR/2
+				local et = TR/2
+				local tics = license.licenseaward - ((3*TR)+TR/2)
+				tics = et - ($ - 1)
+				
+				scale = ease.outexpo((FU/et)*tics, 1, FU/2)
+				scale = max($,1)
+			end
+			if license.licenseaward >= TR
+				y = $ + sin(FixedAngle(FU)*(leveltime*8))*4
+				v.drawString(x,y + linc.height*scale/2 + 8*FU,
+					"License Get!",
+					V_YELLOWMAP|V_ALLOWLOWERCASE,
+					"fixed-center"
+				)
+			else
+				local et = TR
+				local tics = et - license.licenseaward
+				
+				local total_width = (v.width() / v.dupx()) + 1
+				local total_height = (v.height() / v.dupy()) + 1
+				
+				local ypos = ((100*FU)+(total_height*FU/2))
+				local xpos = 160*FU-(total_width*FU/2)
+				
+				y = ease.inquad(
+					(FU/et)*tics,
+					$,
+					ypos,
+					FU*4
+				)
+				x = ease.inquad(
+					(FU/et)*tics,
+					$,
+					xpos,
+					FU
+				)
+				scale = ease.inquad(
+					(FU/et)*tics,
+					$,
+					1,
+					FU
+				)
+				
+			end
+			x = $ - linc.width*scale/2
+			y = $ - linc.height*scale/2
+			
+			
+			v.drawScaled(x,y,scale,
+				linc,
+				0,
+				v.getColormap(nil,ColorOpposite(p.skincolor),nil)
+			)
+			
+			v.drawScaled(x,y,scale,
+				v.cachePatch(TAKIS_MUGSHOTS[license.mugshot].patch),
+				0,
 				v.getColormap(nil,p.skincolor)
 			)
 		end
 		
-		if (takis.isTakis
-		and not jetty)
-			
-			--wastakis = true
-			local opmode = (me and me.valid and me.state == S_OBJPLACE_DUMMY and not netgame) or false
-			
-			/*
-			local modname = modname
-			if dontdrawtakishud
-				modname = "IDKBRODONOTUSETHIS"
-			end
-			
-			print('name',modname,modname,dontdrawtakishud)
-			*/
-			
-			if not gamewastakis or stillswitchitems
-				customhud.SetupItem("takis_clutchstuff",	modname)
-				if opmode
-					customhud.SetupItem("rings", 			altmodname) 
-					customhud.SetupItem("time", 			altmodname) 
-					customhud.SetupItem("score", 			altmodname) 
-				else
-					customhud.SetupItem("rings", 			modname) 
-					customhud.SetupItem("time", 			modname) 
-					customhud.SetupItem("score", 			modname) 
-				end
-				customhud.SetupItem("lives", 				modname)
-				customhud.SetupItem("takis_combometer", 	modname) 
-				customhud.SetupItem("takis_heartcards", 	modname)
-				customhud.SetupItem("takis_bosscards", 		modname)
-				customhud.SetupItem("takis_statusface", 	modname)
-				customhud.SetupItem("takis_c3jumpscare", 	modname)
-				customhud.SetupItem("takis_tauntmenu", 		modname)
-				customhud.SetupItem("takis_cosmenu", 		modname)
-				customhud.SetupItem("takis_cfgnotifs", 		modname)
-				customhud.SetupItem("takis_bonuses", 		modname)
-				customhud.SetupItem("takis_crosshair", 		modname)
-				customhud.SetupItem("takis_happyhourtime", 	modname)
-				customhud.SetupItem("textspectator", 		modname)
-				customhud.SetupItem("takis_nadocount", 		modname)
-				customhud.SetupItem("takis_tutbuttons", 	modname)
-				customhud.SetupItem("takis_transfotimer", 	modname)
-				customhud.SetupItem("bossmeter",			modname)
-				customhud.SetupItem("takis_kart_driftmeter",modname)
-				customhud.SetupItem("takis_kart_meters",	modname)
-				customhud.SetupItem("takis_racelaps",		modname)
-				customhud.SetupItem("takis_viewmodel",		modname)
-				if takis.transfo & TRANSFO_SHOTGUN
-					customhud.SetupItem("crosshair",		modname)
-				else
-					customhud.SetupItem("crosshair",		altmodname)
-				end
-				
-				customhud.SetupItem("PTSR_rank", modname)
-				--customhud.SetupItem("PTSR_combo", modname)
-				customhud.SetupItem("PTSR_lap", modname)
-				--customhud.SetupItem("rank", modname)		
-			end
-			gamewastakis = true
-			
-			if takis.io.nohappyhour == 0
-				customhud.SetupItem("PTSR_itspizzatime",modname)
-				customhud.SetupItem("PTSR_bar",modname)
-				customhud.SetupItem("PTSR_tooltips",modname)
-			elseif takis.io.nohappyhour == 1
-				customhud.SetupItem("PTSR_itspizzatime","spicerunners")
-				customhud.SetupItem("PTSR_bar","spicerunners")
-				customhud.SetupItem("PTSR_tooltips","spicerunners")
-			end
-			
-			if p.takis
-			and p.takis.shotgunnotif
-				local waveforce = FU/10
-				local ay = FixedMul(waveforce,sin(leveltime*ANG2))
-				v.drawScaled(160*FU,65*FU,FU+ay,v.cachePatch("SPIKEYBOX"),0)
-				local draw = true
-				if p.takis.shotgunnotif >= 5*TR
-					if not (p.takis.shotgunnotif % 2)
-						draw = false
-					end
-				elseif p.takis.shotgunnotif <= TR
-					if not (p.takis.shotgunnotif % 2)
-						draw = false
-					end				
-				end
-				
-				if draw
-					v.drawString(160,55,"\x85Something's new in",V_ALLOWLOWERCASE,"thin-center")
-					v.drawString(160,65,"\x89Ultimate Mode\x85!",V_ALLOWLOWERCASE,"thin-center")
-					v.drawString(160,75,"C3 - What's up?",V_ALLOWLOWERCASE,"thin-center")
-				end
-				
-			end
-			
-			local hasstat = CV_FindVar("perfstats").value
-			local mm = gametype == GT_MURDERMYSTERY
-			local devmode = 0 --CV_FindVar("devmode").value
-			
-			----w2s hud
-			setinterp(v,true)
-			drawviewmodel(v,p,cam)
-			drawclutches(v,p,cam)
-			drawnadocount(v,p,cam)
-			drawtransfotimer(v,p,cam)
-			--drawdriftmeter(v,p,cam)
-			
-			drawfallout(v,p)
-			setinterp(v,false)
-			----
-			
-			if not dontdrawtakishud
-				if not (hasstat or mm)
-					drawrings(v,p)
-					drawtimer(v,p)
-				end
-				drawkartmeters(v,p)
-				if not mm
-					drawlivesarea(v,p)
-				end
-				drawracelaps(v,p)
-				drawlapanim(v,p)
-				if not (opmode or mm)
-					drawcombostuff(v,p,cam)
-				end
-				drawpizzatips(v,p)
-				drawpizzatimer(v,p)
-			else
-				drawcountdown(v,p)
-			end
-			
-			if takis.nadotuttic
+		--record attack stuff
+		if (modeattacking or marathonmode)
+		and (p.powers[pw_carry] ~= CR_NIGHTSMODE)
+			if (leveltime <= 5*TR)
+				local tween = 0
+				local et = TR/2
 				local trans = 0
-				
-				if takis.nadotuttic >= 5*TR-9
-					trans = (takis.nadotuttic-(5*TR-9))<<V_ALPHASHIFT
-				elseif takis.nadotuttic < 10
-					trans = (10-takis.nadotuttic)<<V_ALPHASHIFT
+				local trans2 = V_50TRANS
+				if leveltime <= et
+					trans = ((18-leveltime)/2)<<V_ALPHASHIFT
+					--trans2 = ((9-leveltime)/4)<<V_ALPHASHIFT
+					tween = ease.outexpo((FU/et)*(leveltime),200*FU, 0)				
+				elseif leveltime >= 4*TR+et
+					local tics = leveltime-(4*TR+et)
+					trans = (tics/2)<<V_ALPHASHIFT
+					--trans2 = (tics/4)<<V_ALPHASHIFT
+					tween = ease.inexpo((FU/et)*tics,0,200*FU)				
 				end
-				local waveforce = FU/10
-				local ay = FixedMul(waveforce,sin(leveltime*ANG2))
-				v.drawScaled(160*FU,65*FU,FU+ay,v.cachePatch("SPIKEYBOX"),trans)
-				v.drawString(160,55,"\x82Tornado Transfo!",V_ALLOWLOWERCASE|trans,"thin-center")
-				v.drawString(160,65,"Spin to go faster!",V_ALLOWLOWERCASE|trans,"thin-center")
-				v.drawString(160,75,"C3 - Whatever",V_ALLOWLOWERCASE|trans,"thin-center")
 				
-			end
-			
-			drawcfgnotifs(v,p)
-			if not dontdrawtakishud
-				drawtutbuttons(v,p)
-				if not (hasstat or mm or devmode)
-					drawscore(v,p)
+				local happytime = CV_TAKIS.happytime.value
+				--local fs = takis.HUD.flyingscore
+				local x = hfs.scorex*FU+tween
+				local y = (hfs.scorey+22)*FU
+				local constext = true
+				local hhtext = "takis_happyhour"
+				if (TAKIS_MISC.inescapable[string.lower(G_BuildMapTitle(gamemap) or '')] == true)
+					happytime = 0
+					constext = false
+					hhtext = "Inescapable map"
 				end
-				setinterp(v,true)
-				drawbosstitles(v,p)
-				setinterp(v,false)
-				if not (hasstat or opmode or mm)
-					drawheartcards(v,p)
-					drawbosscards(v,p)
-					drawface(v,p)
-					drawbossface(v,p)
-					drawpizzaranks(v,p)
-					drawbonuses(v,p)
-				end
-			end
-			setinterp(v,true)
-			drawcrosshair(v,p)
-			setinterp(v,false)
-			drawtauntmenu(v,p)
-			if (takis.cosmenu.menuinaction)
-				drawcosmenu(v,p)
-			end
-			drawhappyhour(v,p)
-			
-			if takis.license.licenseaward
-				local scale = FU/2
-				local linc = v.cachePatch("TA_LICENSE")
-				local x,y = 160*FU,100*FU
-				local license = takis.license
+				local frame = happytime and ((5*leveltime/6)%14) or 0
+				local patch = v.cachePatch("TAHHS"..frame)
 				
-				if license.licenseaward > (4*TR) - TR/2
-					local et = TR/2
-					local tics = license.licenseaward - ((3*TR)+TR/2)
-					tics = et - ($ - 1)
-					
-					scale = ease.outexpo((FU/et)*tics, 1, FU/2)
-					scale = max($,1)
-				end
-				if license.licenseaward >= TR
-					y = $ + sin(FixedAngle(FU)*(leveltime*8))*4
-					v.drawString(x,y + linc.height*scale/2 + 8*FU,
-						"License Get!",
-						V_YELLOWMAP|V_ALLOWLOWERCASE,
-						"fixed-center"
-					)
-				else
-					local et = TR
-					local tics = et - license.licenseaward
-					
-					local total_width = (v.width() / v.dupx()) + 1
-					local total_height = (v.height() / v.dupy()) + 1
-					
-					local ypos = ((100*FU)+(total_height*FU/2))
-					local xpos = 160*FU-(total_width*FU/2)
-					
-					y = ease.inquad(
-						(FU/et)*tics,
-						$,
-						ypos,
-						FU*4
-					)
-					x = ease.inquad(
-						(FU/et)*tics,
-						$,
-						xpos,
-						FU
-					)
-					scale = ease.inquad(
-						(FU/et)*tics,
-						$,
-						1,
-						FU
-					)
-					
-				end
-				x = $ - linc.width*scale/2
-				y = $ - linc.height*scale/2
-				
-				
-				v.drawScaled(x,y,scale,
-					linc,
-					0,
-					v.getColormap(nil,ColorOpposite(p.skincolor))
+				drawblackbox(v, x - 76*FU,y - 9*FU, 78*FU,36*FU, trans2|V_SNAPTORIGHT|V_SNAPTOTOP)
+				/*
+				v.drawScaled(x,
+					y-9*FU,
+					FU,
+					v.cachePatch("TA_HH_BOX"),
+					trans2|V_SNAPTORIGHT|V_SNAPTOTOP
 				)
-				
-				v.drawScaled(x,y,scale,
-					v.cachePatch(TAKIS_MUGSHOTS[license.mugshot].patch),
-					0,
-					v.getColormap(nil,p.skincolor)
+				*/
+				v.drawString(x,
+					y+10*FU,
+					hhtext,
+					V_ALLOWLOWERCASE|V_GRAYMAP|trans|V_SNAPTORIGHT|V_SNAPTOTOP,
+					"thin-fixed-right"
 				)
-			end
-			
-			--record attack stuff
-			if (modeattacking)
-			and (p.powers[pw_carry] ~= CR_NIGHTSMODE)
-				if (leveltime <= 5*TR)
-					local tween = 0
-					local et = TR/2
-					local trans = 0
-					local trans2 = V_50TRANS
-					if leveltime <= et
-						trans = ((18-leveltime)/2)<<V_ALPHASHIFT
-						--trans2 = ((9-leveltime)/4)<<V_ALPHASHIFT
-						tween = ease.outexpo((FU/et)*(leveltime),200*FU, 0)				
-					elseif leveltime >= 4*TR+et
-						local tics = leveltime-(4*TR+et)
-						trans = (tics/2)<<V_ALPHASHIFT
-						--trans2 = (tics/4)<<V_ALPHASHIFT
-						tween = ease.inexpo((FU/et)*tics,0,200*FU)				
-					end
-					
-					local happytime = CV_TAKIS.happytime.value
-					--local fs = takis.HUD.flyingscore
-					local x = hfs.scorex*FU+tween
-					local y = (hfs.scorey+22)*FU
-					local constext = true
-					local hhtext = "takis_happyhour"
-					if (TAKIS_MISC.inescapable[string.lower(G_BuildMapTitle(gamemap) or '')] == true)
-						happytime = 0
-						constext = false
-						hhtext = "Inescapable map"
-					end
-					local frame = happytime and ((5*leveltime/6)%14) or 0
-					local patch = v.cachePatch("TAHHS"..frame)
-					
-					drawblackbox(v, x - 76*FU,y - 9*FU, 78*FU,36*FU, trans2|V_SNAPTORIGHT|V_SNAPTOTOP)
-					/*
-					v.drawScaled(x,
-						y-9*FU,
-						FU,
-						v.cachePatch("TA_HH_BOX"),
-						trans2|V_SNAPTORIGHT|V_SNAPTOTOP
-					)
-					*/
+				if constext
 					v.drawString(x,
-						y+10*FU,
-						hhtext,
-						V_ALLOWLOWERCASE|V_GRAYMAP|trans|V_SNAPTORIGHT|V_SNAPTOTOP,
+						y+18*FU,
+						"Change in cons.",
+						V_ALLOWLOWERCASE|trans|V_SNAPTORIGHT|V_SNAPTOTOP,
 						"thin-fixed-right"
 					)
-					if constext
-						v.drawString(x,
-							y+18*FU,
-							"Change in cons.",
-							V_ALLOWLOWERCASE|trans|V_SNAPTORIGHT|V_SNAPTOTOP,
-							"thin-fixed-right"
-						)
-					end
-					v.drawString(x-50*FU,
-						y-4*FU,
-						happytime and "ON" or "OFF",
-						V_YELLOWMAP|trans|V_SNAPTORIGHT|V_SNAPTOTOP,
-						"fixed"
-					)
-					v.drawScaled(x-(v.stringWidth("takis_happyhour",0,"thin")*FU),
-						y-7*FU,
-						FU/2,
-						patch,
-						trans|V_SNAPTORIGHT|V_SNAPTOTOP
-					)
 				end
-				
-				if takis.HUD.rthh.tics
-					local time = takis.HUD.rthh.time
-					local min = G_TicsToMinutes(time,true)
-					local sec = G_TicsToSeconds(time)
-					local cen = G_TicsToCentiseconds(time)
-					local tstring = tostring(min)..":"..(sec < 10 and "0" or '')..tostring(sec).."."..(cen < 10 and "0" or '')..tostring(cen)
-					
-					local x = 130*FU
-					local y = 150*FU
-					
-					local waveforce = FU*3
-					local ay = FixedMul(waveforce,sin (FixedAngle(leveltime*20*FU)))
-					
-					local cpatch = v.cachePatch("TAKCOSHARE")
-					local color = v.getColormap(nil,
-						(leveltime/2 % 2) and SKINCOLOR_GREEN
-						or SKINCOLOR_RED
-					)
-					local xoff = -7*FU
-					v.drawScaled(x+8*FU-xoff,y+ay,FU,cpatch,0,color)
-					v.drawString(x+8*FU-xoff,y+ay,tstring,V_YELLOWMAP,"fixed-right")
-				
-				end
-			end
-			
-			if (takis.shotguntuttic)
-				local string = ''
-				if (takis.tossflag)
-					local dec = L_FixedDecimal(
-						FixedMul(
-							FixedDiv(takis.tossflag*FU,
-								17*FU
-							),
-							100*FU
-						),
-						1
-					)
-					string = "("..dec.."%) "
-				end
-				
-				v.drawString(160,200-25,string.."\x82TOSSFLAG\x80: Shotgun Tutorial",
-					V_ALLOWLOWERCASE|V_HUDTRANS|V_SNAPTOBOTTOM,
-					"thin-center"
+				v.drawString(x-50*FU,
+					y-4*FU,
+					happytime and "ON" or "OFF",
+					V_YELLOWMAP|trans|V_SNAPTORIGHT|V_SNAPTOTOP,
+					"fixed"
+				)
+				v.drawScaled(x-(v.stringWidth("takis_happyhour",0,"thin")*FU),
+					y-7*FU,
+					FU/2,
+					patch,
+					trans|V_SNAPTORIGHT|V_SNAPTOTOP
 				)
 			end
 			
-			--i fucking love this ....
-			--TODO: i thought i fixed this?
-			local lowercase = {
-				["o"] = true,
-				["u"] = true,
-				["v"] = true,
-				["e"] = true,
-				["h"] = true,
-				["u"] = true,
-				["r"] = true,
-				["t"] = true,
-				["a"] = true,
-				["k"] = true,
-				["i"] = true,
-				["s"] = true,
-				["m"] = true,
-			}
+			if takis.HUD.rthh.tics
+				local time = takis.HUD.rthh.time
+				local min = G_TicsToMinutes(time,true)
+				local sec = G_TicsToSeconds(time)
+				local cen = G_TicsToCentiseconds(time)
+				local tstring = tostring(min)..":"..(sec < 10 and "0" or '')..tostring(sec).."."..(cen < 10 and "0" or '')..tostring(cen)
+				
+				local x = 130*FU
+				local y = 150*FU
+				
+				local waveforce = FU*3
+				local ay = FixedMul(waveforce,sin (FixedAngle(leveltime*20*FU)))
+				
+				local cpatch = v.cachePatch("TAKCOSHARE")
+				local color = v.getColormap(nil,
+					(leveltime/2 % 2) and SKINCOLOR_GREEN
+					or SKINCOLOR_RED
+				)
+				local xoff = -7*FU
+				v.drawScaled(x+8*FU-xoff,y+ay,FU,cpatch,0,color)
+				v.drawString(x+8*FU-xoff,y+ay,tstring,V_YELLOWMAP,"fixed-right")
 			
-			if takis.HUD.timeshit
-				local x,y = 160,170
-				local trans = 0
-				if takis.HUD.timeshit > (5*TR)
-					trans = (takis.HUD.timeshit-5*TR)<<V_ALPHASHIFT
-				elseif takis.HUD.timeshit < 10
-					trans = (10-takis.HUD.timeshit)<<V_ALPHASHIFT
-				end
-				
-				--buggie's tf2 engi code
-				local scorenum = "SCREFT"
-				local score = "You've hurt Takis "..takis.totalshit.." times..."
-				
-				local width = 0
+			end
+		end
+		
+		if (p.powers[pw_carry] == CR_NIGHTSMODE)
+		and (takis.nightstime >= 40 and takis.nightstime <= 8*TR)
+		and not modeattacking
+		and not (p.exiting)
+		and not (p.takis_yesivebeeninnightsbeforeiknowhowtoplay)
+			local y = 140
+			local trans = 0
+			
+			if (takis.nightstime < 50)
+				trans = (9 - (takis.nightstime - 40))
+			elseif (takis.nightstime >= 8*TR - 9)
+				trans = (takis.nightstime - (8*TR - 9))
+			end
+			local htrans = htranstable[10 - trans]
+			trans = $ << V_ALPHASHIFT
+			
+			if htrans ~= -1
+				drawblackbox(v,
+					62*FU, (y - 2)*FU,
+					197*FU, 27*FU,
+					(htrans << V_ALPHASHIFT)|V_SNAPTOBOTTOM
+				)
+			end
+			
+			v.drawString(160, y,
+				"\x82[SPIN]\x80 to Clutch Boost",
+				trans|V_SNAPTOBOTTOM|V_ALLOWLOWERCASE,
+				"thin-center"
+			)
+			v.drawString(160, y+8,
+				"\x82[C3]\x80 to Brake",
+				trans|V_SNAPTOBOTTOM|V_ALLOWLOWERCASE,
+				"thin-center"
+			)
+			v.drawString(160, y+16,
+				"(You can also brake with spin and no inputs)",
+				trans|V_SNAPTOBOTTOM|V_ALLOWLOWERCASE,
+				"thin-center"
+			)
+		end
+		
+		if (takis.shotguntuttic)
+			local string = ''
+			if (takis.tossflag)
+				local dec = L_FixedDecimal(
+					FixedMul(
+						FixedDiv(takis.tossflag*FU,
+							17*FU
+						),
+						100*FU
+					),
+					1
+				)
+				string = "("..dec.."%) "
+			end
+			
+			v.drawString(160,200-25,string.."\x82TOSSFLAG\x80: Shotgun Tutorial",
+				V_ALLOWLOWERCASE|V_HUDTRANS|V_SNAPTOBOTTOM,
+				"thin-center"
+			)
+		end
+		
+		if takis.HUD.timeshit
+			local x,y = 160,170
+			local trans = 0
+			if takis.HUD.timeshit > (5*TR)
+				trans = (takis.HUD.timeshit-5*TR)<<V_ALPHASHIFT
+			elseif takis.HUD.timeshit < 10
+				trans = (10-takis.HUD.timeshit)<<V_ALPHASHIFT
+			end
+			
+			--buggie's tf2 engi code
+			local scorenum = "SCREFT"
+			local score = "You've hurt Takis "..takis.totalshit.." times..."
+			
+			local width = 0
+			if timeshit_message.init == false
 				for i = 1,string.len(score)
 					local n = string.sub(score,i,i)
-					if lowercase[n] ~= nil
-						n = $.."TH"
-					end
-					n = n:upper()
-					width = $+v.cachePatch(scorenum+n).width*4/10
-				end
-				width = $/2
-				
-				
-				local prevw
-				if not prevw then prevw = 0 end
-				
-				for i = 1,string.len(score)
-					local n = string.sub(score,i,i)
+					
 					if n == " "
-						prevw = $+v.cachePatch(scorenum..n).width*4/10
+						width = $ + 10
 						continue
 					end
-					if lowercase[n] ~= nil
-						n = $.."TH"
-					end
-					n = n:upper()
 					
-					local xshake,yshake = happyshakelol(v)
-					xshake,yshake = $1/2,$2/2
-					v.drawScaled((x+prevw)*FU+xshake-(width*FU),
-						y*FU+yshake,
-						FU/2,
-						v.cachePatch(scorenum..n),
-						trans|V_SNAPTOBOTTOM
-					)
-						
-					prevw = $+v.cachePatch(scorenum+n).width*4/10
+					--letter
+					if tonumber(n) == nil
+						n = string.format("%03d",string.byte(n))
+					end
+					
+					local thispatch = v.cachePatch(scorenum..n)
+					
+					width = $ + thispatch.width * 4/10
 				end
-	
-			end
-			
-		--not takis lol
-		else
-			
-			if takis.io.morehappyhour == 0
-			and (not takis.otherskin
-			or takis.otherskintime == 1)
-				customhud.SetupItem("PTSR_itspizzatime","spicerunners")
+				width = $/2
+				timeshit_message.width = width*FU
 			else
-				customhud.SetupItem("PTSR_itspizzatime",modname)
+				width = timeshit_message.width
 			end
-			drawhappyhour(v,p)
 			
-			if not takis.otherskin
-			or takis.otherskintime == 1
-			or (wastakis or gamewastakis)
-				if not nohudswitching
-					customhud.SetupItem("rings",			altmodname)
-					if not (HAPPY_HOUR.othergt)
-						customhud.SetupItem("time",			altmodname)
-						customhud.SetupItem("score",		altmodname)
-					else
-						customhud.SetupItem("time",			"spicerunners")
-						customhud.SetupItem("score",		"spicerunners")			
+			if timeshit_message.init == false
+				for i = 1,string.len(score)
+					local n = string.sub(score,i,i)
+					
+					if n == " "
+						table.insert(timeshit_message.letters,n)
+						continue
 					end
-					customhud.SetupItem("lives",			altmodname)
-					customhud.SetupItem("PTSR_bar",			"spicerunners")
-					customhud.SetupItem("PTSR_tooltips",	"spicerunners")
-					customhud.SetupItem("PTSR_rank", 		"spicerunners")
-					--customhud.SetupItem("PTSR_combo", 		"spicerunners")
-					customhud.SetupItem("PTSR_lap", 		"spicerunners")
-					customhud.SetupItem("textspectator",	altmodname)
-					customhud.SetupItem("crosshair",		altmodname)
+					
+					--letter
+					if tonumber(n) == nil
+						n = string.format("%03d",string.byte(n))
+					end
+					table.insert(timeshit_message.letters, n)
+					
 				end
 			end
-			gamewastakis = false
 			
-			if p.inkart
+			--we've already calculated all the letters, now draw them
+			local prevw = 0
+			for k,n in ipairs(timeshit_message.letters)
+				if n == " " then prevw = $ + 10; continue end
+				
+				local thispatch = v.cachePatch(scorenum..n)
+				
+				local xshake,yshake = getdec(v),getdec(v)
+				--xshake,yshake = $1/2,$2/2
+				v.drawScaled( (x+prevw)*FU + xshake - width,
+					y*FU + yshake,
+					FU/2,
+					thispatch,
+					trans|V_SNAPTOBOTTOM
+				)
+				
+				prevw = $ + thispatch.width*4/10
+			end
+			
+			timeshit_message.init = true
+		elseif timeshit_message.init
+			timeshit_message = {
+				letters = {},
+				width = 0,
+				init = false
+			}
+		end
+		
+	--not takis lol
+	else
+		
+		if takis.io.morehappyhour == 0
+		and (not takis.otherskin
+		or takis.otherskintime == 1)
+			customhud.SetupItem("PTSR_itspizzatime","spicerunners")
+		else
+			customhud.SetupItem("PTSR_itspizzatime",modname)
+		end
+		drawhappyhour(v,p)
+		
+		if not takis.otherskin
+		or takis.otherskintime == 1
+		or (wastakis or gamewastakis and not stillswitchitems)
+			if not nohudswitching
+				customhud.SetupItem("rings",			altmodname)
+				if not (HAPPY_HOUR.othergt)
+					customhud.SetupItem("time",			altmodname)
+					customhud.SetupItem("score",		altmodname)
+				else
+					customhud.SetupItem("time",			"spicerunners")
+					customhud.SetupItem("score",		"spicerunners")			
+				end
+				customhud.SetupItem("lives",			altmodname)
+				customhud.SetupItem("PTSR_bar",			"spicerunners")
+				customhud.SetupItem("PTSR_tooltips",	"spicerunners")
+				customhud.SetupItem("PTSR_rank", 		"spicerunners")
+				--customhud.SetupItem("PTSR_combo", 		"spicerunners")
+				customhud.SetupItem("PTSR_lap", 		"spicerunners")
+				customhud.SetupItem("textspectator",	altmodname)
+				customhud.SetupItem("crosshair",		altmodname)
+			end
+		end
+		gamewastakis = false
+		
+		if p.inkart
+		--and TakisMT_Exists(MT_TAKIS_KART_HELPER)
+			drawviewmodel(v,p,cam)
+			if not dontdrawtakishud
 				customhud.SetupItem("lives",			modname)
-				drawviewmodel(v,p,cam)
-				if not dontdrawtakishud
-					drawlivesarea(v,p)
-				end
-				
-				drawkartmeters(v,p)
-				drawlapanim(v,p)
-				--drawdriftmeter(v,p,cam)
-				
-				wastakis = true
-				gamewastakis = true
-				stillswitchitems = true
+				drawlivesarea(v,p)
 			end
-			--wastakis = false
-			--customhud.SetupItem("rank", "pizzatime2.0")
 			
-			--elfilin stuff
-			/*
-			if ((me) and (me.valid))
-			and (me.skin == "elfilin")
-			and (p.elfilin)
-				--check out my sweet new ride!
-				local ride = p.elfilin.ridingplayer
-				
-				if p.elfilin
-				and ((ride) and (ride.valid))
-
-					local p2 = ride.player
-					local takis2 = p2.takistable
-					
-					if ride.skin == TAKIS_SKIN
-						
-						if takis2.io.nohappyhour == 0
-						and takis.io.morehappyhour == 0
-							customhud.SetupItem("PTSR_itspizzatime",modname)
-							drawhappyhour(v,p2)
-						end
-						
-						
-						local workx = (265*FU)-(35*FU)
-						
-						--draw p2's heartcards
-						for i = 1, TAKIS_MAX_HEARTCARDS
-							local patch = v.cachePatch("HEARTCARD2")
-							
-							if takis2.heartcards >= i
-								patch = v.cachePatch("HEARTCARD1")
-							end
-							
-							v.drawScaled(
-								workx,
-								100*FU,
-								FU/2,
-								patch,
-								V_SNAPTOTOP|V_SNAPTORIGHT|V_PERPLAYER
-							)
-							
-							workx = $+(12*FU)
-							
-						end
-					
-						
-						--show p2's combo
-						drawcombostuff(v,p2)
-						
-					end
-					
-				end
-				
-			end
-			*/
+			drawkartmeters(v,p)
+			drawlapanim(v,p)
+			--drawdriftmeter(v,p,cam)
 			
-			if takis.cosmenu.menuinaction
-				drawcosmenu(v,p)
-			end
+			wastakis = true
+			gamewastakis = true
+			stillswitchitems = true
 		end
-		drawjumpscarelol(v,p)
-		--Tprtable("steam",takis.HUD.steam)
-		--Only you can see these
-		for k,va in ipairs(consoleplayer.takistable.HUD.steam)
-			if va == nil
-				continue
-			end
-			
-			local enum = va.enum
-			local bottom = 16*FU
-			local trans = 0
-			local yadd = 28*FU*(k-1)
-			yadd = -$
-			if va.tics < 10
-				trans = (10-va.tics)<<V_ALPHASHIFT
-			end
-			
-			local t = TAKIS_ACHIEVEMENTINFO
-			local x = va.xadd
-			
-			v.drawScaled(178*FU+x,172*FU+yadd,FU,
-				v.cachePatch("ACH_BOX"),
-				trans|V_SNAPTORIGHT|V_SNAPTOBOTTOM
-			)
-			v.drawScaled((300*FU)-118*FU+x,(200*FU)-bottom-(8*FU)+yadd,
-				t[enum].scale or FU,
-				v.cachePatch(t[enum].icon),
-				trans|V_SNAPTORIGHT|V_SNAPTOBOTTOM
-			)
-			v.drawString((300*FU)-100*FU+x,
-				(200*FU)-bottom-(8*FU)+yadd,
-				t[enum].name or "Ach. Enum "..enum,
-				trans|V_SNAPTORIGHT|V_SNAPTOBOTTOM|V_ALLOWLOWERCASE|V_RETURN8,
-				"thin-fixed"
-			)
-			v.drawString((300*FU)-100*FU+x,
-				(200*FU)-bottom+yadd,
-				t[enum].text or "Flavor text goes here",
-				trans|V_SNAPTORIGHT|V_SNAPTOBOTTOM|V_ALLOWLOWERCASE|V_RETURN8,
-				"small-fixed"
-			)
-			
-		end
+		--wastakis = false
+		--customhud.SetupItem("rank", "pizzatime2.0")
 		
-		if takis.HUD.menutext.tics
-			local trans = 0
-			if takis.HUD.menutext.tics > (3*TR)
-				trans = (takis.HUD.menutext.tics-3*TR)<<V_ALPHASHIFT
-			elseif takis.HUD.menutext.tics < 10
-				trans = (10-takis.HUD.menutext.tics)<<V_ALPHASHIFT
-			end
-			
-			v.drawString(160,200-16,"\x86".."FN+C3+C2 (hold)\x80 - Open Menu",trans|V_ALLOWLOWERCASE|V_SNAPTOBOTTOM,"thin-center")
-			v.drawString(160,200-8,"\x86takis_openmenu\x80 - Open Menu",trans|V_ALLOWLOWERCASE|V_SNAPTOBOTTOM,"thin-center")
+		--elfilin stuff
+		--um... who now?
+		
+		if takis.cosmenu.menuinaction
+			drawcosmenu(v,p)
 		end
+	end
+	drawjumpscarelol(v,p)
 	
-		drawdebug(v,p)
-		
-		if (me and me.valid)
-		and (me.spbtarg and me.spbtarg.valid)
-			local spb = me.spbtarg
-			local patch,flip = v.getSprite2Patch(TAKIS_SKIN,
-				spb.sprite2,
-				false,
-				spb.frame,
-				1,
-				spb.rollangle
-			)
-			
-			v.drawScaled(290*FU,
-				170*FU+(spb.spriteyoffset/2),
-				FU/2,
-				patch,
-				V_SNAPTORIGHT|V_SNAPTOBOTTOM,
-				v.getColormap(nil,spb.color)
-			)
-			
+	--Tprtable("steam",takis.HUD.steam)
+	--Only you can see these
+	local bottom = 16*FU
+	for k,va in ipairs(consoleplayer.takistable.HUD.steam)
+		if va == nil
+			continue
 		end
+		
+		local enum = va.enum
+		local trans = 0
+		local yadd = 28*FU*(k-1)
+		yadd = -$
+		if va.tics < 10
+			trans = (10-va.tics)<<V_ALPHASHIFT
+		end
+		
+		local t = TAKIS_ACHIEVEMENTINFO
+		local x = va.xadd
+		
+		v.drawScaled(178*FU+x,172*FU+yadd,FU,
+			v.cachePatch("ACH_BOX"),
+			trans|V_SNAPTORIGHT|V_SNAPTOBOTTOM
+		)
+		v.drawScaled((300*FU)-118*FU+x,(200*FU)-bottom-(8*FU)+yadd,
+			t[enum].scale or FU,
+			v.cachePatch(t[enum].icon),
+			trans|V_SNAPTORIGHT|V_SNAPTOBOTTOM
+		)
+		v.drawString((300*FU)-100*FU+x,
+			(200*FU)-bottom-(8*FU)+yadd,
+			t[enum].name or "Ach. Enum "..enum,
+			trans|V_SNAPTORIGHT|V_SNAPTOBOTTOM|V_ALLOWLOWERCASE|V_RETURN8,
+			"thin-fixed"
+		)
+		v.drawString((300*FU)-100*FU+x,
+			(200*FU)-bottom+yadd,
+			t[enum].text or "Flavor text goes here",
+			trans|V_SNAPTORIGHT|V_SNAPTOBOTTOM|V_ALLOWLOWERCASE|V_RETURN8,
+			"small-fixed"
+		)
+		
+	end
+	
+	if takis.HUD.menutext.tics
+		local trans = 0
+		if takis.HUD.menutext.tics > (3*TR)
+			trans = (takis.HUD.menutext.tics-3*TR)<<V_ALPHASHIFT
+		elseif takis.HUD.menutext.tics < 10
+			trans = (10-takis.HUD.menutext.tics)<<V_ALPHASHIFT
+		end
+		
+		v.drawString(160,200-16,"\x86".."FN+C3+C2 (hold)\x80 - Open Menu",trans|V_ALLOWLOWERCASE|V_SNAPTOBOTTOM,"thin-center")
+		v.drawString(160,200-8,"\x86takis_openmenu\x80 - Open Menu",trans|V_ALLOWLOWERCASE|V_SNAPTOBOTTOM,"thin-center")
+	end
+
+	drawdebug(v,p)
+	TAKIS_MISC.musicpos = S_GetMusicPosition()
+	
+	if (me and me.valid)
+	and (me.spbtarg and me.spbtarg.valid)
+		local spb = me.spbtarg
+		local patch,flip = v.getSprite2Patch(TAKIS_SKIN,
+			spb.sprite2,
+			false,
+			spb.frame,
+			1,
+			spb.rollangle
+		)
+		
+		v.drawScaled(290*FU,
+			170*FU+(spb.spriteyoffset/2),
+			FU/2,
+			patch,
+			V_SNAPTORIGHT|V_SNAPTOBOTTOM,
+			v.getColormap(nil,spb.color)
+		)
 		
 	end
 end)
@@ -9000,6 +9748,7 @@ addHook("HUD", function(v)
 end,"scores")
 
 addHook("HUD", function(v,p,tic,endtic)
+	if liteBuild then return end
 	if tic >= endtic then return end
 	
 	if not (p.takistable) then return end
@@ -9029,6 +9778,7 @@ addHook("HUD", function(v,p,tic,endtic)
 	end
 end,"titlecard")
 
+local randomimpactframe = A
 addHook("HUD", function(v)
 	if consoleplayer
 	and consoleplayer.takistable
@@ -9038,7 +9788,43 @@ addHook("HUD", function(v)
 		if skins[consoleplayer.skin].name == TAKIS_SKIN
 			customhud.SetupItem("intermissiontitletext",altmodname)
 			if takis.lastss
+				local maxspirits = 6
+				local maxspace = 200
+				
+				local em = takis.lastemeralds
+				
+				if TAKIS_MISC.inttic == 1
+					randomimpactframe = v.RandomRange(0,3)*7
+				end
+				
 				if not TAKIS_MISC.stagefailed
+					if TAKIS_MISC.inttic >= TR
+					and TAKIS_MISC.inttic <= TR + 13
+						for i = 0,maxspirits
+							--we didnt even get this one
+							if (emeralds & 1<<i == 0) then continue end
+							
+							--we already have it
+							if (takis.lastemeralds & 1<<i) then continue end
+							
+							local frame = R_Frame2Char(randomimpactframe + (TAKIS_MISC.inttic - TR)/2)
+							local patch = v.cachePatch("TKIM"..frame.."0")
+							
+							local tweenx = 60*FU+FixedDiv(maxspace*FU,maxspirits*FU)*i
+							local tweeny = 94*FU
+							
+							v.drawScaled(
+								tweenx,
+								tweeny,
+								FU/2,
+								patch,
+								0 --((flip) and V_FLIP or 0),
+								--v.getColormap(nil,emeraldslist[i])
+							)
+						end
+						
+					end
+					
 					customhud.SetupItem("intermissiontitletext",modname)
 					
 					local offset = 0
@@ -9053,7 +9839,7 @@ addHook("HUD", function(v)
 					end
 					
 					local string2 = (All7Emeralds(emeralds)) and "Got them all!" or "Got a Spirit!"
-					if string.lower(G_BuildMapTitle(takis.lastmap)) == "black hole zone"
+					if string.lower(G_BuildMapTitle(takis.lastmap) or '') == "black hole zone"
 						string2 = "Got nothing LMAO"
 					end
 					v.drawLevelTitle(160-(v.levelTitleWidth(string2)/2),
@@ -9065,10 +9851,6 @@ addHook("HUD", function(v)
 				end
 				
 				customhud.SetupItem("intermissionemeralds",	modname)
-				local maxspirits = 6
-				local maxspace = 200
-				
-				local em = takis.lastemeralds
 				if TAKIS_MISC.inttic >= TR then em = emeralds end
 				
 				for i = 0,maxspirits

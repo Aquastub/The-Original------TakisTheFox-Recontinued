@@ -1,0 +1,48 @@
+Level 25
+Levelname = Black Core
+Act = 1
+Keywords = BCZ1
+Music = BCZ1
+NextLevel = 26
+TypeOfLevel = Singleplayer,Co-op,Competition,Race
+SkyNum = 22
+RecordAttack = true
+LevelSelect = 1
+SaveGame = true
+FlickyList = All
+SaveGame = true
+ForceResetMusic = On
+WarningTitle = true
+Lua.Takis_RakisReplay = true
+Lua.Takis_RakisAch = true
+
+Level Z3
+Levelname = Test Room
+Act = 1
+NoZone = true
+Music = FDEMO1
+TypeOfLevel = Singleplayer,Coop,CTF,Match
+Lua.Takis_HH_NoMusic = true
+Lua.Takis_HH_Timelimit = 180
+Lua.Takis_HH_NoHappyHour = true
+Lua.Takis_RakisReplay = true
+Lua.Takis_MaxHeartCards = 5
+Lua.Takis_BombHP = true
+NoVisitNeeded = true
+LevelSelect = 1
+SkyNum = 1
+
+Level Z4
+Levelname = Test Room
+SubTitle = Kart Test Room
+Act = 2
+NextLevel = 1
+NoZone = true
+Music = GFZ2
+TypeOfLevel = Singleplayer,Coop,Race
+NoVisitNeeded = true
+LevelSelect = 1
+Lua.ForceKartExtra = true
+Lua.takis_hh_nohappyhour = true
+Lua.Takis_RakisReplay = true
+SkyNum = 1

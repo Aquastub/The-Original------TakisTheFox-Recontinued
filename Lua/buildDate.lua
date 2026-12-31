@@ -1,3 +1,1 @@
-local commit_sha = "main-2024-11-17"
-
-return commit_sha
+return "4/8/2026"

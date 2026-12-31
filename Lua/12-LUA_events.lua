@@ -3,6 +3,8 @@
 	
 */
 
+local liteBuild = dofile("liteBuild.lua")
+
 --netplay be damned
 addHook("MobjDeath",function(em,_,me)
 	if not (em and em.valid) then return end
@@ -101,15 +103,6 @@ addHook("MobjDeath", function(target,inflict,source)
 	end
 end, MT_TOKEN)
 
---yeah im acting petty with my stupid kart shit
---just LET ME ACT AUTISTIC WITH MY DUMBASS KART dude FUCK OFF holy shit
---you know who you are
-addHook("MobjRemoved",function(k)
-	if k.paidfor and k.special
-		return true
-	end
-end,MT_TAKIS_KART)
-
 --give spikeballs a deathstate
 addHook("MobjDeath",function(mo,i,s)
 	local gst = P_SpawnGhostMobj(mo)
@@ -161,5 +154,40 @@ addHook("MobjDeath",function(mo,i,s)
 	end
 	
 end,MT_SPIKEBALL)
+
+----final demo
+local finaldemo_timelimit = 12*60*TR
+addHook("MapLoad",function(mapid)
+	if liteBuild then return end
+	
+	if (gametype ~= GT_COOP) then return end
+	if (G_IsSpecialStage(mapid)) then return end
+	if (netgame) then return end
+	local hastakis = false
+	for p in players.iterate
+		if skins[p.skin].name == TAKIS_SKIN
+			hastakis = true
+		end
+	end
+	if G_BuildMapTitle(mapid) == nil then return end
+	if (string.lower(G_BuildMapTitle(mapid)) ~= "final demo zone") then return end
+	
+	HH_Trigger(nil, consoleplayer, finaldemo_timelimit)
+end)
+addHook("PlayerSpawn",function(p)
+	if liteBuild then return end
+	
+	if (gametype ~= GT_COOP) then return end
+	if (netgame) then return end
+	
+	if G_BuildMapTitle(gamemap) == nil then return end
+	if (string.lower(G_BuildMapTitle(gamemap)) ~= "final demo zone") then return end
+	
+	if (p.starpostnum == 0) then p.starpost_time = 0; end
+	
+	HAPPY_HOUR.timeleft = finaldemo_timelimit - p.starpost_time
+	
+end)
+----
 
 TAKIS_FILESLOADED = $+1

@@ -3,71 +3,46 @@
 	
 */
 
-/*
-				local thok = v.getSpritePatch(SPR_THOK,0,0)
-				local scale = FU*20
-				local deadtimer = takis.deadtimer
-				if deadtimer > 0
-					if deadtimer > TR
-						scale = 0
-					else
-						if deadtimer >= TR*2/3
-							deadtimer = $-(TR*2/3)
-							scale = ease.outsine((FU/(TR/3))*deadtimer,20*FU,0)
-						elseif takis.deadtimer < 8
-							scale = ease.outsine((FU/8)*takis.deadtimer,0,20*FU)
-						end
-					end
-				end
-				scale = max(0,scale)
-				v.drawScaled(160*FU,100*FU+(thok.height*scale/2),scale,
-					thok,
-					V_SUBTRACT,
-					v.getColormap(nil,p.skincolor)
-				)
-
-					if TR - mo.deathfunny == TR*2/3
-						mo.thok.destscale = 0
-						mo.thok.scalespeed = FixedDiv(mo.thok.scale,(TR - (TR*2/3))*FU)
-					end
-					
-					mo.spritexoffset = (mo.deathfunny)*2*FU*((leveltime & 1) and 1 or -1)
-					mo.momx,mo.momy,mo.momz = 0,0,0
-					mo.flags = $|MF_NOGRAVITY|MF_NOCLIPHEIGHT|MF_NOCLIP
-					mo.deathfunny = $-1
-					
-					if mo.deathfunny == 18
-						S_StartSound(mo,sfx_megadi)
-					end
-					
-					if not mo.deathfunny
-						mo.flags = $ &~(MF_NOGRAVITY)
-						P_Thrust(mo,
-							FixedAngle(
-								P_RandomRange(0,360)*FU
-							),
-							25*mo.scale
-						)
-						L_ZLaunch(mo,25*FU)
-						TakisFancyExplode(mo,
-							mo.x, mo.y, mo.z,
-							P_RandomRange(60,64)*mo.scale,
-							16,
-							MT_TAKIS_EXPLODE,
-							15,20
-						)
-						SpawnEnemyGibs(mo,mo)
-						for i = 0,3
-							S_StartSound(mo,sfx_tkapow)
-						end
-						P_RemoveMobj(mo.thok)
-						mo.thok = nil
-					end
-*/
+SafeFreeslot("MT_TAKIS_BROLYKI")
+SafeFreeslot("S_TAKIS_BROLYKI")
+states[S_TAKIS_BROLYKI] = {
+    sprite = SPR_TMIS,
+    frame = S|FF_FULLBRIGHT,
+	action = function(mo)
+		mo.dispoffset = -4
+		mo.blendmode = AST_SUBTRACT
+		if mo.target and mo.target.valid
+			mo.color = mo.target.color
+		end
+	end,
+	tics = TR,
+}
+mobjinfo[MT_TAKIS_BROLYKI] = {
+	doomednum = -1,
+	spawnstate = S_TAKIS_BROLYKI,
+	dispoffset = -5,
+	spawnhealth = 1000,
+	height = 80*FRACUNIT,
+	radius = 40*FRACUNIT,
+	flags = MF_NOBLOCKMAP|MF_NOCLIP|MF_NOCLIPTHING|MF_NOCLIPHEIGHT|MF_NOGRAVITY|MF_RUNSPAWNFUNC,
+	mass = 100,
+}
 
 --Ringracers
 addHook("MobjThinker",function(ki)
+	local notinthismode = false
 	if TAKIS_NET.noeffects
+		notinthismode = true
+	end
+	if not (gametyperules & GTR_FRIENDLY)
+		notinthismode = true
+	end
+	if (MM and MM:isMM())
+	or (gametype == GT_COOP)
+		notinthismode = false
+	end
+	
+	if notinthismode
 		P_RemoveMobj(ki)
 		return
 	end

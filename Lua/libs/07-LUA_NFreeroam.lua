@@ -18,6 +18,8 @@ rawset(_G,"NiGHTSFreeroam",function(player)
 	mo.flags = $&~MF_NOGRAVITY
 	mo.color = player.skincolor
 	mo.state = S_PLAY_STND
+	mo.rollangle = 0
+	player.flyangle = 0
 	player.nightsuntransform = 0
 	P_FlashPal(player,1,3)
 	for i = 0,16

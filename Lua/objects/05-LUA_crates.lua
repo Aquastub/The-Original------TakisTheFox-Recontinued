@@ -3,6 +3,132 @@
 	
 */
 
+SafeFreeslot("S_TAKIS_HEARTCRATE")
+states[S_TAKIS_HEARTCRATE] = {
+    sprite = SPR_HTCD,
+	action = function(crate)
+		crate.spawnpos = {crate.x,crate.y,crate.z}
+	end,
+    frame = C,
+	tics = -1,
+}
+SafeFreeslot("S_TAKIS_HEARTCRATE_BREAK")
+states[S_TAKIS_HEARTCRATE_BREAK] = {
+    sprite = SPR_HTCD,
+    frame = C,
+	action = function(mo)
+		mo.flags2 = $|MF2_DONTDRAW
+		SpawnEnemyGibs(mo,mo,nil,true)
+		SpawnEnemyGibs(mo,mo,nil,true)
+		--SpawnBam(mo,true)
+		
+		local sfx = P_SpawnGhostMobj(mo)
+		sfx.flags2 = $|MF2_DONTDRAW
+		sfx.fuse = TR
+		S_StartSound(sfx,mo.info.deathsound)
+		
+		if (CV_FindVar("respawnitem").value
+		and (splitscreen or multiplayer))
+			local new = P_SpawnMobjFromMobj(mo,0,0,0,MT_THOK)
+			new.camefromcrate = true
+			new.respawntime = CV_FindVar("respawnitemtime").value * TICRATE
+			new.angle = mo.angle
+			new.spawnpos = mo.spawnpos
+			P_SetOrigin(new,mo.spawnpos[1],mo.spawnpos[2],mo.spawnpos[3])
+		end
+	end,
+	tics = 0,
+}
+SafeFreeslot("MT_TAKIS_HEARTCRATE")
+mobjinfo[MT_TAKIS_HEARTCRATE] = {
+	--$Name Heart Crate
+	--$Sprite HTCDCRCL
+	--$Category Takis Stuff
+	doomednum = 7003,
+	spawnstate = S_TAKIS_HEARTCRATE,
+	deathstate = S_TAKIS_HEARTCRATE_BREAK,
+	deathsound = sfx_takcbk,
+	spawnhealth = 1,
+	height = 64*FRACUNIT,
+	radius = 32*FRACUNIT,
+	flags = MF_MONITOR|MF_SOLID|MF_SHOOTABLE|MF_RUNSPAWNFUNC
+}
+
+SafeFreeslot("S_TAKIS_CRATE")
+states[S_TAKIS_CRATE] = {
+    sprite = SPR_HTCD,
+    frame = I,
+	tics = -1,
+}
+SafeFreeslot("S_TAKIS_CRATE_BREAK")
+states[S_TAKIS_CRATE_BREAK] = {
+    sprite = SPR_HTCD,
+    frame = C,
+	action = function(mo)
+		mo.flags2 = $|MF2_DONTDRAW
+		SpawnEnemyGibs(mo,mo,nil,true)
+		if mo.type ~= MT_TAKIS_CRATE
+			SpawnEnemyGibs(mo,mo,nil,true)
+		end
+		/*
+		local bam1,bam2,bam3,bam4 = SpawnBam(mo,true)
+		if mo.type == MT_TAKIS_CRATE
+			local bams = {bam1,bam2,bam3,bam4}
+			for k,bam in ipairs(bams)
+				if not (bam and bam.valid) then continue end
+				bam.scale = $/2
+				bam.destscale = bam.scale*6/5
+			end
+		end
+		*/
+		local sfx = P_SpawnGhostMobj(mo)
+		sfx.flags2 = $|MF2_DONTDRAW
+		sfx.fuse = TR
+		S_StartSound(sfx,mo.info.deathsound)
+		
+	end,
+	tics = 0,
+}
+SafeFreeslot("MT_TAKIS_CRATE")
+mobjinfo[MT_TAKIS_CRATE] = {
+	--$Name Crate
+	--$Sprite HTCDIRIL
+	--$Category Takis Stuff
+	doomednum = 7005,
+	spawnstate = S_TAKIS_CRATE,
+	deathstate = S_TAKIS_CRATE_BREAK,
+	deathsound = sfx_takcbk,
+	spawnhealth = 1,
+	height = 32*FRACUNIT,
+	radius = 16*FRACUNIT,
+	flags = MF_MONITOR|MF_SOLID|MF_SHOOTABLE|MF_NOGRAVITY
+}
+
+SafeFreeslot("S_TAKIS_BIGCRATE")
+states[S_TAKIS_BIGCRATE] = {
+    sprite = SPR_HTCD,
+    frame = F,
+	tics = -1,
+}
+SafeFreeslot("MT_TAKIS_BIGCRATE")
+mobjinfo[MT_TAKIS_BIGCRATE] = {
+	--$Name Big Crate
+	--$Sprite HTCDFRFL
+	--$Category Takis Stuff
+	doomednum = 7006,
+	spawnstate = S_TAKIS_BIGCRATE,
+	deathstate = S_TAKIS_CRATE_BREAK,
+	deathsound = sfx_takcbk,
+	spawnhealth = 1,
+	height = 64*FRACUNIT,
+	radius = 32*FRACUNIT,
+	flags = MF_MONITOR|MF_SOLID|MF_SHOOTABLE|MF_NOGRAVITY
+}
+
+SPIKE_LIST[MT_TAKIS_HEARTCRATE] = true
+SPIKE_LIST[MT_TAKIS_CRATE] = true
+SPIKE_LIST[MT_TAKIS_BIGCRATE] = true
+
 local function delete3d(door)
 	if not door.made3d
 		door.flags2 = $ &~MF2_DONTDRAW
@@ -108,6 +234,7 @@ addHook("MobjThinker",function(door)
 		end
 		P_RemoveMobj(thok)
 	end
+	if (twodlevel or door.flags2 & MF2_TWOD) then cullout = false; end
 	
 	if cullout
 		delete3d(door)
@@ -346,6 +473,7 @@ addHook("MobjThinker",function(door)
 		end
 		P_RemoveMobj(thok)
 	end
+	if (twodlevel or door.flags2 & MF2_TWOD) then cullout = false; end
 	
 	if cullout
 		delete3d(door)
@@ -519,6 +647,7 @@ addHook("MobjThinker",function(door)
 		end
 		P_RemoveMobj(thok)
 	end
+	if (twodlevel or door.flags2 & MF2_TWOD) then cullout = false; end
 	
 	if cullout
 		delete3d(door)
@@ -624,5 +753,38 @@ end
 addHook("MobjRemoved",removed,MT_TAKIS_HEARTCRATE)
 addHook("MobjRemoved",removed,MT_TAKIS_CRATE)
 addHook("MobjRemoved",removed,MT_TAKIS_BIGCRATE)
+
+local nojumps = {
+	[MT_TAKIS_HEARTCRATE] = true,
+	[MT_TAKIS_BIGCRATE] = true,
+}
+addHook("PlayerCanDamage",function(p,crate)
+	if not (p and p.valid) then return end
+	if not (crate and crate.valid) then return end
+	if not (crate.health) then return end
+	
+	if nojumps[crate.type] ~= true then return end
+	
+	local me = p.mo
+	
+	if (me.momz ~= 0)
+		return false
+	end
+	
+	/*
+	if P_MobjFlip(me) == 1
+		if me.z >= crate.z
+		and (me.momz ~= 0)
+			return false
+		end
+	else
+		if (me.z - me.height) <= (crate.z - crate.height)
+		and (me.momz ~= 0)
+			return false
+		end
+	
+	end
+	*/
+end)
 
 TAKIS_FILESLOADED = $+1

@@ -3,20 +3,37 @@
 	
 */
 
+SafeFreeslot("S_TAKIS_HEARTCARD_SPIN")
+states[S_TAKIS_HEARTCARD_SPIN] = {
+    sprite = SPR_HTCD,
+    frame = A|FF_PAPERSPRITE,
+	tics = TAKIS_MAX_HEARTCARD_FUSE,
+}
+--i would like to make these last forever like banjo, but
+--server sustainability comes first!
+SafeFreeslot("MT_TAKIS_HEARTCARD")
+mobjinfo[MT_TAKIS_HEARTCARD] = {
+	doomednum = -1,
+	spawnstate = S_TAKIS_HEARTCARD_SPIN,
+	spawnhealth = 1000,
+	height = 50*FRACUNIT,
+	radius = 25*FRACUNIT,
+	flags = MF_SLIDEME|MF_SPECIAL
+}
+
+
 local function L_ZCollide(mo1,mo2)
 	if mo1.z > mo2.height+mo2.z then return false end
 	if mo2.z > mo1.height+mo1.z then return false end
 	return true
 end
 
-local function cardspawn(card,spawnedfrommt,hasambush,hasspecial,rtime)
+local function cardspawn(card) --,spawnedfrommt,hasambush,hasspecial,rtime)
 	local cardscale = 2*FU
 	
-	if not card
-	or not card.valid
-		return
-	end
+	if not (card and card.valid) then return end
 	
+	/*
 	if (card.flags2 & MF2_AMBUSH)
 	or (hasambush)
 	or (card.cardhadambush)
@@ -32,10 +49,12 @@ local function cardspawn(card,spawnedfrommt,hasambush,hasspecial,rtime)
 	if rtime ~= nil
 		card.cardtime = rtime*TR
 	end
-	card.spritexscale,card.spriteyscale = cardscale,cardscale
 	card.spawnedfrommt = spawnedfrommt
+	*/
+	card.spritexscale,card.spriteyscale = cardscale,cardscale
 end
 
+/*
 addHook("MapThingSpawn",function(mo,mt)
 	if not (mo and mo.valid) then return end
 	cardspawn(mo,
@@ -45,50 +64,53 @@ addHook("MapThingSpawn",function(mo,mt)
 		mt.extrainfo
 	)
 end,MT_TAKIS_HEARTCARD)
+*/
 addHook("MobjSpawn",cardspawn,MT_TAKIS_HEARTCARD)
 
 addHook("MobjThinker",function(card)
-	if not card
-	or not card.valid
-		return
-	end
+	if not (card and card.valid) then return end
 	
 	local dontspawnhere = false
 	if (gametype == GT_ZE2)
 	or not (G_CoopGametype()
 	or (gametyperules & GTR_CAMPAIGN))
+	or (maptol & TOL_NIGHTS)
 		dontspawnhere = true
 	end
 	
-	if ((TAKIS_NET.cards == false or dontspawnhere) and card.spawnedfrommt ~= true) then P_RemoveMobj(card); return end
+	if (TAKIS_NET.cards == false or dontspawnhere) then P_RemoveMobj(card); return end
 	
 	local grounded = P_IsObjectOnGround(card)
 	card.angle = $+FixedAngle(5*FU)
+	/*
 	card.spawnflags = mobjinfo[card.type].flags
 	if (card.flags2 & MF2_AMBUSH)
 	or (card.cardhadambush)
 		card.spawnflags = $|MF_NOGRAVITY
 	end
+	*/
 	if card.groundtime == nil
 		card.groundtime = 0
 	end
 	if card.timealive == nil
 		card.timealive = 1
+		card.shadowscale = card.scale
 	else
 		card.timealive = $+1
 	end
 	
+	/*
 	if card.spawnedfrommt
 		if card.tics > 0
 			card.tics = -1
 		end
 	end
+	*/
 	
 	card.flags2 = $ &~MF2_DONTDRAW
 	
 	--end of life blinking
 	if (card.timealive >= TAKIS_MAX_HEARTCARD_FUSE-(10*TR))
-	and (card.spawnedfrommt ~= true)
 		if card.timealive < TAKIS_MAX_HEARTCARD_FUSE-(3*TR)
 			if (card.timealive/2%2)
 				card.flags2 = $ &~MF2_DONTDRAW
@@ -140,6 +162,7 @@ addHook("MobjThinker",function(card)
 		local waveforce = FU
 		local ay = FixedMul(waveforce,sin(card.groundtime*3*ANG2))
 		card.spriteyoffset = 3*FU+ay
+		card.touchedfloor = true
 	else
 		if card.groundtime
 			card.groundtime = $-1
@@ -148,6 +171,52 @@ addHook("MobjThinker",function(card)
 	card.lastmomz = card.momz
 end,MT_TAKIS_HEARTCARD)
 
+local function specialoverride(card,me)
+	card.flags = $|MF_SPECIAL
+	card.health = card.info.spawnhealth
+	return true
+end
+
+addHook("TouchSpecial",function(card,me)
+	if not (card and card.valid) then return end
+	if (me.skin ~= TAKIS_SKIN) then return specialoverride(card,me); end
+	if not (card.touchedfloor) then return specialoverride(card,me); end
+	
+	local p = me.player
+	local takis = p.takistable
+	
+	if not (takis) then return specialoverride(card,me); end
+	if not (takis.heartcards ~= TAKIS_MAX_HEARTCARDS
+	or takis.combo.time)
+		return specialoverride(card,me)
+	end
+	
+	--otherwise allow collection
+	if (takis.heartcards ~= TAKIS_MAX_HEARTCARDS)
+		TakisHealPlayer(p,me,takis,1,1)
+		local sound = P_SpawnGhostMobj(card)
+		sound.flags2 = $|MF2_DONTDRAW
+		sound.fuse = TR
+		S_StartSound(sound,sfx_takhel,p)
+	end
+	if (takis.combo.time)
+		TakisGiveCombo(p,takis,false)
+		TakisGiveCombo(p,takis,false)
+		TakisGiveCombo(p,takis,false)
+		S_StartSound(nil,sfx_ncitem,p)
+		
+		local spark = P_SpawnMobjFromMobj(card,0,0,0,MT_THOK)
+		spark.fuse = -1
+		spark.state = mobjinfo[MT_RING].deathstate
+		spark.scale = $*2
+		spark.color = SKINCOLOR_ROSY
+		spark.colorized = true
+	end
+	
+	--we dont spawn a thokspawner since mapthing functionality has been removed
+end,MT_TAKIS_HEARTCARD)
+
+/*
 addHook("MobjDeath",function(card,_,sor)
 	if not card
 	or not card.valid
@@ -209,8 +278,7 @@ addHook("MobjDeath",function(card,_,sor)
 		card.flags = card.spawnflags or mobjinfo[card.type].flags
 		return true
 	end
-	
-	
 end,MT_TAKIS_HEARTCARD)
+*/
 
 TAKIS_FILESLOADED = $+1

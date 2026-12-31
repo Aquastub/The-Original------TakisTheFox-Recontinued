@@ -54,8 +54,9 @@ local MOBJ_LIST = {
 			
 			mo.takis_flingme = true
 			
+			--i find it funny that she gives 2 combos
 			if mo.type == MT_ROSY
-				mo.flags = $|MF_ENEMY
+				mo.flags = $|MF_SHOOTABLE --&~MF_SCENERY
 			end
 		end
 	},
@@ -68,8 +69,11 @@ local MOBJ_LIST = {
 			MT_SHELL,
 			MT_STEAM,	--thz steam
 			--strange divide by 0 with one of these 2
+			/*
+			--doesnt seem to happen anymore?
 			MT_ROLLOUTSPAWN,
 			MT_ROLLOUTROCK,
+			*/
 			MT_DUSTDEVIL,
 			MT_DUSTLAYER,
 		},
@@ -207,11 +211,33 @@ local MOBJ_LIST = {
 for i = 1,#MOBJ_LIST
 	local data = MOBJ_LIST[i]
 	
-	for k,motype in ipairs(data.mobjs)
-		addHook(data.hook,data.func,motype)
+	for k,motype in pairs(data.mobjs)
+		local real_type = TakisMT_Exists(motype)
+		
+		if TakisMT_Exists == nil then continue end
+		
+		addHook(data.hook, data.func, motype)
 	end
 	
 	print("Completed making things special. ("..i.."/"..#MOBJ_LIST..")")
 end
+
+mobjinfo[MT_ROSY].spawnhealth = 1
+
+Takis_Hook.addHook("CanFlingThing",function(mo, p)
+	if not (p and p.valid) then return end
+	
+	if p.ctfteam ~= 1
+		return false
+	end
+end, MT_RING_REDBOX)
+
+Takis_Hook.addHook("CanFlingThing",function(mo, p)
+	if not (p and p.valid) then return end
+	
+	if p.ctfteam ~= 2
+		return false
+	end
+end, MT_RING_BLUEBOX)
 
 TAKIS_FILESLOADED = $+1
