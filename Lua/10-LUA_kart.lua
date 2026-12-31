@@ -658,7 +658,8 @@ end
 
 TakisKart_Karters[TAKIS_SKIN] = true
 TakisKart_KarterData[TAKIS_SKIN] = {
-	basenormalspeed = 43,
+	-- Increased from 43 for a faster Takis kart; other characters keep their own tuning.
+	basenormalspeed = 52,
 	
 	--speed,weight
 	stats = {9,4},
